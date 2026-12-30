@@ -27,7 +27,7 @@ export type MidiState =
 
 export interface MidiLinkOptions {
   /** MIDI メッセージ1通(バイト列)。 */
-  onMessage(bytes: number[]): void;
+  onMessage(bytes: number[], device: string): void;
   /** 状態(対応・許可・機器の抜き差し)が変わった。 */
   onChange(state: MidiState): void;
 }
@@ -86,11 +86,12 @@ export class MidiLink {
     access.inputs.forEach((input) => {
       if (input.state === "disconnected") return;
       now.add(input);
-      names.push(input.name || input.id || "名前のない機器");
+      const name = input.name || input.id || "名前のない機器";
+      names.push(name);
       input.onmidimessage = (ev) => {
         const data = ev.data;
         if (!data || data.length === 0 || data.length > 3) return; // チャンネルメッセージとクロックだけを渡す(長いものは対象外)
-        this.options.onMessage(Array.from(data));
+        this.options.onMessage(Array.from(data), name);
       };
     });
     for (const old of this.bound) if (!now.has(old)) old.onmidimessage = null;

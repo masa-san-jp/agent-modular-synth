@@ -1,5 +1,6 @@
 // メインスレッド ⇔ AudioWorklet のメッセージ(MessagePort)。
 // パッチの正本はメインスレッドの Session。ワークレットへは、全体の置き換えか差分を送る(DEC-105)。
+import type { OutputAudio, OutputNote } from "./output-probe.js";
 import type { ScheduledEvent } from "../control/performance.js";
 import type { Cable, Patch, PatchModule } from "../control/types.js";
 
@@ -28,8 +29,8 @@ export type ToWorklet =
   | { type: "sync"; levelDb: number; agentMaxLevelDb: number; panic: boolean; running: boolean }
   /** 楽譜の予約(サンプル時刻つきの演奏入力と、パラメータの変化。時刻の昇順)。 */
   | { type: "schedule"; events: ScheduledEvent[] }
-  /** 予約をすべて捨て、鳴っている音を止める。 */
-  | { type: "clear_schedule" }
+  /** 予約をすべて捨て、鳴っている音を止める。`keepLive` が true なら、楽譜の分だけ(midi.send の予約は残す)。 */
+  | { type: "clear_schedule"; keepLive?: true }
   /** 演奏入力(画面鍵盤・Web MIDI)。全ての MIDI-CV モジュールへ渡す。コマンド・履歴の対象外(DEC-008)。 */
   | { type: "midi"; bytes: number[] };
 
@@ -56,6 +57,8 @@ export interface WorkletStatus {
   activity: Record<string, number>;
   /** 楽譜が今動かしているパラメータの、音声側のいまの値(モジュールID → パラメータ名 → 値。画面の表示用)。 */
   overrides: Record<string, Record<string, number>>;
+  /** 出しているもの(output.read): 前の状態の後に始まった・終わった音符と、直近の窓の音量。 */
+  output?: { notes: OutputNote[]; audio: OutputAudio };
   /** 性能の測定の集計(測定中だけ)。 */
   perf?: PerfStats;
   /** これまでに受け取って処理したメッセージの数(メインスレッドが、送った分がすべて反映された状態かを見分けるのに使う)。 */

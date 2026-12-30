@@ -67,7 +67,7 @@ const P0: Patch = {
   ],
 };
 
-/** 契約 §17 の「公開するツール」: 30個。人のみの4つはツールにしない。 */
+/** 契約 §17 の「公開するツール」: 33個。人のみの4つはツールにしない。 */
 const HUMAN_ONLY_TOOLS = ["patch_delete", "engine_start", "engine_release_panic", "prompt_send"];
 
 // ---- 契約の文書から §6 の表を読む(ツールの名前・説明を「契約の表から機械的に」確かめるため) ----
@@ -262,19 +262,19 @@ function comparable(body: Obj): Obj {
 // ツール一覧(§17)
 // =====================================================================================
 
-test("§17 ツール一覧(stdio の子プロセス): 30個。名前はコマンド名の . を _ に替えたもの。人のみの4つはない。入力に expected_revision と idempotency_key がある", () =>
+test("§17 ツール一覧(stdio の子プロセス): 33個。名前はコマンド名の . を _ に替えたもの。人のみの4つはない。入力に expected_revision と idempotency_key がある", () =>
   withRig({}, async (r) => {
     const { client } = await connectChild({ SYNTH_URL: r.url, SYNTH_AGENT_TOKEN: AGENT_TOKEN }, r.closers);
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 30);
+    assert.equal(tools.length, 33);
     const names = tools.map((t) => t.name);
-    assert.equal(new Set(names).size, 30, "重複なし");
+    assert.equal(new Set(names).size, 33, "重複なし");
     // 契約 §6 の表で権限が「両方」のコマンドすべて
     const table = contractTable();
-    assert.equal(table.length, 34, "契約の表は CMD-01〜34");
+    assert.equal(table.length, 37, "契約の表は CMD-01〜37");
     const both = table.filter((row) => row.permission.startsWith("両方"));
     const humanOnly = table.filter((row) => row.permission === "人のみ");
-    assert.equal(both.length + humanOnly.length, 34);
+    assert.equal(both.length + humanOnly.length, 37);
     assert.deepEqual(names, both.map((row) => row.command.replaceAll(".", "_")));
     assert.deepEqual(humanOnly.map((row) => row.command.replaceAll(".", "_")).sort(), [...HUMAN_ONLY_TOOLS].sort());
     for (const n of HUMAN_ONLY_TOOLS) assert.equal(names.includes(n), false, `${n} はツールにしない`);
@@ -330,6 +330,9 @@ test("§17 ツール一覧(stdio の子プロセス): 30個。名前はコマン
       performance_replay: [["name"], ["name"]],
       performance_set_plan: [["duration_seconds"], ["duration_seconds"]],
       performance_render: [["name", "level_db", "tail_seconds"], ["name"]],
+      midi_send: [["messages"], ["messages"]],
+      midi_read: [["since", "limit"], []],
+      output_read: [["since", "limit"], []],
     };
     assert.deepEqual(Object.keys(expected), names);
     for (const n of names) {
@@ -367,8 +370,8 @@ test("§17 ツールの説明: 読出しのみ・取り消し不可などの性�
     if (note) assert.ok(d.includes(note[1]), `${tool.name}: ${note[1]}`);
   }
   // 取り消せないのは保存・緊急停止・音量(契約の表の 取消 ×、権限 両方)
-  assert.deepEqual(TOOLS.filter((t) => t.description.includes("取り消し不可")).map((t) => t.name), ["patch_save", "engine_panic", "output_set_level", "score_play", "score_stop", "performance_set_plan", "performance_render"]);
-  assert.deepEqual(TOOLS.filter((t) => t.description.includes("読出しのみ")).map((t) => t.name), ["module_list_types", "module_get", "patch_get", "patch_list", "patch_read", "meter_read", "engine_get_status", "score_get_status", "performance_list", "performance_read"]);
+  assert.deepEqual(TOOLS.filter((t) => t.description.includes("取り消し不可")).map((t) => t.name), ["patch_save", "engine_panic", "output_set_level", "score_play", "score_stop", "performance_set_plan", "performance_render", "midi_send"]);
+  assert.deepEqual(TOOLS.filter((t) => t.description.includes("読出しのみ")).map((t) => t.name), ["module_list_types", "module_get", "patch_get", "patch_list", "patch_read", "meter_read", "engine_get_status", "score_get_status", "performance_list", "performance_read", "midi_read", "output_read"]);
 });
 
 test("ツール定義の表は、契約 §6 の表とコマンド処理の定義(COMMANDS)に一致する", () => {
@@ -397,7 +400,7 @@ const PERF_NAME = ((d: Date) => {
   return `${p(d.getFullYear(), 4)}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 })(new Date(0));
 
-/** 30個のツールすべてを含む操作の列(成功・失敗・警告・再送を含む)。 */
+/** 33個のツールすべてを含む操作の列(成功・失敗・警告・再送を含む)。 */
 const SCRIPT: [string, Obj][] = [
   ["module_list_types", {}],
   ["module_list_types", { type: "MOD-OSC-001" }],
@@ -483,6 +486,14 @@ const SCRIPT: [string, Obj][] = [
   ["performance_render", { name: PERF_NAME, level_db: 3 }], // ERR-123
   ["score_get_status", {}],
   ["performance_set_plan", { duration_seconds: null }],
+  ["midi_send", { messages: [{ bytes: [144, 60, 100] }, { bytes: [128, 60, 0], t: 0.5 }], idempotency_key: "midi-001" }],
+  ["midi_send", { messages: [{ bytes: [144, 60, 100] }, { bytes: [128, 60, 0], t: 0.5 }], idempotency_key: "midi-001" }], // 再送: 二重に送らない
+  ["midi_send", { messages: [{ bytes: [192, 5] }] }], // 警告 midi_ignored
+  ["midi_send", { messages: [{ bytes: [240, 1, 247] }] }], // ERR-003
+  ["midi_read", {}],
+  ["midi_read", { since: 0, limit: 0 }], // ERR-123
+  ["output_read", {}],
+  ["output_read", { since: -1 }], // ERR-123
   ["score_stop", {}],
   ["score_stop", {}], // 予約がなくても成功する
   ["performance_list", {}],
@@ -491,14 +502,14 @@ const SCRIPT: [string, Obj][] = [
   ["patch_get", {}],
 ];
 
-test("VER-A-007 MCP 経由の結果は、同じ要求を POST /api/command へ直接送った結果と一致する(30個のツールすべて。成功・失敗・警告・再送)", async () => {
+test("VER-A-007 MCP 経由の結果は、同じ要求を POST /api/command へ直接送った結果と一致する(33個のツールすべて。成功・失敗・警告・再送)", async () => {
   const viaMcp = await startRig();
   const direct = await startRig();
   try {
     await connectTab(viaMcp);
     await connectTab(direct);
     const client = await connectMemory(viaMcp);
-    assert.deepEqual([...new Set(SCRIPT.map(([name]) => name))].sort(), TOOLS.map((t) => t.name).sort(), "操作の列は30個のツールすべてを含む");
+    assert.deepEqual([...new Set(SCRIPT.map(([name]) => name))].sort(), TOOLS.map((t) => t.name).sort(), "操作の列は33個のツールすべてを含む");
     let okCount = 0;
     let ngCount = 0;
     for (const [i, [name, input]] of SCRIPT.entries()) {
@@ -789,7 +800,7 @@ test("サーバー停止時: アダプタは起動でき、ツール一覧も返
   let app: App | undefined;
   try {
     const { client, stderr } = await connectChild({ SYNTH_URL: `http://127.0.0.1:${port}`, SYNTH_AGENT_TOKEN: AGENT_TOKEN }, closers);
-    assert.equal((await client.listTools()).tools.length, 30);
+    assert.equal((await client.listTools()).tools.length, 33);
     const down = await call(client, "patch_get");
     assert.equal(down.isError, true);
     assert.equal(down.body.ok, false);
@@ -822,7 +833,7 @@ test("トークンがないとき: 環境変数もファイルもなければ、
     const tab = await connectTab(r);
     const tokenFile = join(r.base, "state", "agent-token");
     const { client, stderr } = await connectChild({ SYNTH_URL: r.url, SYNTH_TOKEN_FILE: tokenFile }, r.closers);
-    assert.equal((await client.listTools()).tools.length, 30, "起動は失敗しない");
+    assert.equal((await client.listTools()).tools.length, 33, "起動は失敗しない");
     const none = await call(client, "patch_get");
     assert.equal(none.isError, true);
     assert.equal(none.body.error.id, null);
@@ -995,7 +1006,7 @@ test("独自の機能を持たない: アダプタが送るのは POST /api/comm
     await client.listTools();
     assert.equal(seen.length, 0);
     for (const t of TOOLS) await client.callTool({ name: t.name, arguments: {} });
-    assert.equal(seen.length, 30, "ツールの呼出し1回につき要求1件");
+    assert.equal(seen.length, 33, "ツールの呼出し1回につき要求1件");
     for (const q of seen) {
       assert.equal(q.method, "POST");
       assert.equal(q.url, "/api/command");

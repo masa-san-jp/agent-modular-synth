@@ -53,6 +53,7 @@ npm run test:e2e     # 上のブラウザ試験 9 つをまとめて実行
 npm run agent:local -- "演奏の目標" # 手元の LLM(Ollama の gpt-oss:20b など)に演奏させる。手順は docs/local-llm-agent.md
 npm run bench        # 性能の測定(エンジン単体。約 5 分)。結果は bench/results/
 npm run bench:browser # 性能の測定(ブラウザ。約 3 分)。読み方は docs/perf/
+npm run cli -- list  # コマンド行からの操作(全コマンドと、MIDI の送信・受信・.mid の演奏)。使い方は docs/cli.md
 npm run mcp          # MCP アダプタを stdio で起動する(通常は MCP クライアントが起動する)
 npm run check        # npm test に加えて、仕様文書の検査
 ```
@@ -67,6 +68,7 @@ npm run check        # npm test に加えて、仕様文書の検査
    ```
    コマンドの一覧と引数は [操作契約](specifications/synthesizer/operation-contract.md)。通知を受けるには WebSocket(`ws://127.0.0.1:47800/api/ws`、同じトークン)で接続する。
 4. **MCP 対応のクライアント**から使う場合は、MCP アダプタを登録する。手順は [docs/mcp-setup.md](docs/mcp-setup.md)。サーバーは起動時にエージェント用トークンを利用者のデータ用フォルダのファイル(既定 `~/.agent-modular-synth/agent-token`、本人だけが読める権限、終了時に削除)へ書き、アダプタがそれを読む。
+5. **コマンド行**から使う場合は、`node dist/src/cli/main.js <コマンド>`(トークンは MCP と同じく自動で読む)。例: `note C4 E4 G4 --dur 1`、`cc 1 64`、`listen`、`param.set --module_id vcf1 --param cutoff --value 2`。手順は [docs/cli.md](docs/cli.md)。
 - 低い音量から始まり、出力には常時リミッターが入る。`PANIC`(または Esc キー)で即時に無音になる(エージェントも実行できる。解除は人だけ)。
 - エージェントは、音声の開始、緊急停止の解除、パッチファイルの削除、人が決めた上限を超える音量の設定ができない。
 - **演奏**: このシンセは器で、楽譜を考える機能は持たない。つないだエージェント(Claude Code、Codex など)が楽譜(どの音を、何拍目から、何拍のばすかの並び)を送って演奏する。演奏中に次の楽譜を送ると切れ目なく続く。楽譜には、音符のほかにパラメータの変化(フィルタを開く、など)も書ける。画面の「演奏への指示」に書いた内容を、エージェントは次の楽譜を書くときに読む。手順は [docs/mcp-setup.md](docs/mcp-setup.md) の「演奏のしかた」。
@@ -84,6 +86,7 @@ npm run check        # npm test に加えて、仕様文書の検査
 - `src/audio/`: 出力保護(`output-stage.ts`)、AudioWorklet(`worklet.ts`。中身は試験できる形の `worklet-core.ts`)、メインスレッド側の窓口(`worklet-backend.ts`。音量・緊急停止の写しと、ワークレットとの合わせ直し)。
 - `src/server/`: ローカルサーバー(`app.ts`: エージェント用API、認証、タブへの中継。`file-store.ts`: 専用フォルダへの保存)。127.0.0.1 だけで待ち受ける。
 - `src/mcp/`: MCP アダプタ(stdio)。共通コマンドを1対1でツールにする薄い変換層で、ローカルサーバーの `POST /api/command` だけを呼ぶ。
+- `src/cli/`・`src/midi/`: コマンド行の道具(MCP アダプタと同じ口を使う薄い層)と、標準 MIDI ファイルの読み書き。
 - `src/web/`・`web/`: タブ側の本体と編集画面(`ui.ts`)、MIDI 機器の接続(`midi.ts`)。パッチの正本(Session)はタブにあり、サーバーは中継する。
 - `test/`: 単体試験と、仕様 §10 の検証例(`tv("TV-…")`)、契約の受入例(`AX-…`、`DX-…`)。`test/browser/` は実際のブラウザでの端から端の確認。
 - `src/perf/`: 性能の測定(測定用のパッチと、エンジン単体の測定)。結果の記録は [docs/perf/](docs/perf/20261123-performance-measurement.md)。

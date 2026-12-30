@@ -11,6 +11,8 @@
 import { TypeCatalog, TypeInfo, ParamInfo, PortInfo } from "./catalog.js";
 import { MIX2_READOUTS } from "../modules/mix2.js";
 import { checkEnvelope, listTypes } from "./envelope.js";
+import { MIDI_LIMITS, LogPage, MidiInputEntry, MidiSource, SeqLog, parseLogRead, parseMidiSend, synthUses } from "./midi-io.js";
+import type { OutputAudio } from "../audio/output-probe.js";
 import { CheckedParam, MidiEventAt, ParsedScore, Performance, PerformanceRecord, PerformanceUpdate, QueuedScore, SCORE_LIMITS, parseScore, scoreEvents } from "./performance.js";
 import { CommandError } from "./errors.js";
 import { MAX_UI_DEPTH, depthExceeds } from "./json.js";
@@ -119,8 +121,25 @@ export interface AudioBackend {
   sampleNow?(): number;
   /** サンプル時刻つきの MIDI メッセージを予約する(時刻の昇順)。過ぎた時刻のものは、すぐに処理される。 */
   scheduleMidi?(events: MidiEventAt[]): void;
-  /** 予約をすべて捨て、鳴っている音を止める(捨てた予約のうちノートオフだけは、その場で処理する)。 */
-  clearSchedule?(): void;
+  /** 予約をすべて捨て、鳴っている音を止める(捨てた予約のうちノートオフだけは、その場で処理する)。`keepLive` なら楽譜の分だけ(midi.send の予約は残す)。 */
+  clearSchedule?(keepLive?: true): void;
+  /** シンセが出しているもの(output.read)。 */
+  outputRead?(since: number | null, limit: number): OutputReading;
+}
+
+/** シンセが出した音符 1 つの始まりか終わり(MIDI の形)。 */
+export interface OutputEntry {
+  /** 音声側の時刻 [秒]。 */
+  t: number;
+  module: string;
+  bytes: number[];
+  cents: number;
+}
+
+export interface OutputReading extends LogPage<OutputEntry> {
+  audio: OutputAudio | null;
+  /** 音声側の今の時刻 [秒](`t` と同じ時計)。 */
+  now: number;
 }
 
 /**
@@ -265,8 +284,8 @@ export class RecordingBackend implements AudioBackend {
   scheduleMidi(events: MidiEventAt[]): void {
     this.rec("scheduleMidi", events);
   }
-  clearSchedule(): void {
-    this.rec("clearSchedule");
+  clearSchedule(keepLive?: true): void {
+    this.rec("clearSchedule", ...(keepLive ? [keepLive] : []));
   }
 }
 
@@ -385,6 +404,9 @@ export const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   "performance.replay": { keyed: true },
   "performance.set_plan": { keyed: true },
   "performance.render": {},
+  "midi.send": { keyed: true },
+  "midi.read": {},
+  "output.read": {},
 };
 
 // =====================================================================================
@@ -521,6 +543,8 @@ export interface SessionOptions {
   /** 起動時のリビジョン(自動保存の値)。省略時は 0(§4.4)。 */
   revision?: number;
   limits?: Partial<Limits>;
+  /** つながっている MIDI 入力機器の名前(midi.read)。省略時は空。 */
+  midiInputs?: () => string[];
 }
 
 // =====================================================================================
@@ -677,6 +701,11 @@ export class Session {
   private backendDirty = false;
   /** 演奏の状態(予約済みの楽譜、人からの指示)。パッチ・リビジョン・履歴とは別。 */
   private readonly perf = new Performance();
+  private readonly midiInputs: () => string[];
+  /** 人が弾いた MIDI(CMD-36)。 */
+  private readonly midiInput = new SeqLog<MidiInputEntry>();
+  /** midi.send の予約のうち、まだ届いていないもののサンプル時刻。 */
+  private midiPending: number[] = [];
   /** pollBackend() が変化を見つけるための、最後に見た音声側の状態。 */
   private seen: BackendStatus;
 
@@ -684,6 +713,7 @@ export class Session {
     this.catalog = opts.catalog;
     this.backend = opts.backend;
     this.sessionId = opts.sessionId;
+    this.midiInputs = opts.midiInputs ?? (() => []);
     this.limits = { ...DEFAULT_LIMITS, ...(opts.limits ?? {}) };
     this.rev = opts.revision ?? 0;
     if (!Number.isInteger(this.rev) || this.rev < 0) throw new Error("revision は 0 以上の整数");
@@ -740,6 +770,12 @@ export class Session {
    */
   closePerformanceOnExit(): boolean {
     return this.perf.closeOnExit(this.backend.sampleNow?.() ?? this.backend.status().sampleTime);
+  }
+
+  /** 人が弾いた MIDI(画面鍵盤・MIDI 機器)を、midi.read のために覚える。音を鳴らすのは呼ぶ側(DEC-008 の経路のまま)。 */
+  noteMidiInput(bytes: readonly number[], source: MidiSource, device: string | null, timeMs: number): void {
+    if (bytes[0] === 0xf8 || bytes[0] === 0xfe) return; // クロックとアクティブセンシングは数が多い
+    this.midiInput.push({ time: timeMs, source, device, bytes: [...bytes] });
   }
 
   /** 演奏の状態(予約済みの楽譜と、人からの指示。CMD-28 の返値と同じ)。 */
@@ -819,6 +855,7 @@ export class Session {
     // 演奏: 音声が動作中でなくなったら予約を捨てる。最後まで演奏し終えたら知らせる
     if (now.audioState !== "running") {
       this.perf.closeRecord("audio_stopped", now.sampleTime);
+      this.midiPending = [];
       if (this.perf.playing) {
         this.backend.clearSchedule?.();
         this.perf.clear();
@@ -828,7 +865,7 @@ export class Session {
       const sample = this.backend.sampleNow?.() ?? now.sampleTime;
       if (this.perf.prune(sample)) {
         // 演奏し終えた: 楽譜が動かしていたパラメータを、パッチの値へ戻す
-        this.backend.clearSchedule?.();
+        this.backend.clearSchedule?.(true);
         events.push(this.performanceEvent("finished", null));
       }
       // 演奏し終えた後、次の楽譜が来ないまま時間が過ぎたら、演奏データを閉じる(少し遅れた続きは、同じ演奏として残す)
@@ -1054,6 +1091,12 @@ export class Session {
         return this.cmdPromptSend(args, ctx);
       case "performance.set_plan":
         return this.cmdSetPlan(args, ctx);
+      case "midi.send":
+        return this.cmdMidiSend(args);
+      case "midi.read":
+        return this.cmdMidiRead(args);
+      case "output.read":
+        return this.cmdOutputRead(args);
       case "performance.list":
       case "performance.read":
       case "performance.replay":
@@ -1894,6 +1937,7 @@ export class Session {
     if (!before.panic) ctx.events.push(this.outputEvent(after, ctx.actor, "panic"));
     // 予約済みの楽譜はすべて捨てる(解除した後に、続きが鳴り出さない)
     this.backend.clearSchedule?.();
+    this.midiPending = [];
     const stopped = this.perf.clear();
     this.perf.closeRecord("panic", this.backend.sampleNow?.() ?? after.sampleTime);
     if (stopped) ctx.events.push(this.performanceEvent("stopped", ctx.actor));
@@ -1968,7 +2012,7 @@ export class Session {
     const checked = this.checkScoreParams(score);
     if (this.perf.prune(now)) {
       // 前の演奏は、状態の確認より先に終わっていた: ここで「演奏し終えた」を済ませる(パラメータを戻し、知らせる)
-      this.backend.clearSchedule!();
+      this.backend.clearSchedule!(true);
       ctx.events.push(this.performanceEvent("finished", null));
     }
     const replace = score.mode === "replace";
@@ -1985,7 +2029,7 @@ export class Session {
     }
     // ここから状態を変える
     if (replace) {
-      this.backend.clearSchedule!();
+      this.backend.clearSchedule!(true);
       this.perf.clear();
       this.perf.closeRecord("replaced", now); // 置き換えは、新しい演奏の始まり(演奏データも分ける)
     }
@@ -2021,7 +2065,7 @@ export class Session {
         throw err;
       }
     });
-    this.backend.clearSchedule!();
+    this.backend.clearSchedule!(true);
     this.perf.clear();
     this.perf.closeRecord("replaced", now);
     const base = now + Math.round(SCORE_LIMITS.leadSeconds * fs);
@@ -2052,10 +2096,52 @@ export class Session {
   private cmdScoreStop(args: Args, ctx: Ctx): ExecOutput {
     checkKeys(args, []);
     this.backend.clearSchedule?.(); // 予約がなくても毎回実行する(鳴り続けている音を止める)
+    this.midiPending = [];
     const had = this.perf.clear();
     this.perf.closeRecord("stopped", this.backend.sampleNow?.() ?? this.backend.status().sampleTime);
     if (had) ctx.events.push(this.performanceEvent("stopped", ctx.actor));
     return { result: { stopped: had }, warnings: [] };
+  }
+
+  // ---- MIDI の入出力(operation-contract §6.4。リビジョンと履歴の対象外) ----
+
+  /** CMD-35 midi.send。 */
+  private cmdMidiSend(args: Args): ExecOutput {
+    const messages = parseMidiSend(args);
+    const { fs, now } = this.performable();
+    this.midiPending = this.midiPending.filter((at) => at > now);
+    // すぐに送るもの(全部が t = 0)は、届いた順に次のサンプルで処理する。時刻つきなら、楽譜と同じ余裕を置いて間隔を守る
+    const lead = messages.some((m) => m.t > 0) ? SCORE_LIMITS.leadSeconds : 0;
+    if (lead > 0 && this.midiPending.length + messages.length > MIDI_LIMITS.queued) {
+      throw new CommandError("ERR-106", "まだ届いていない MIDI の予約の数の上限", { limit: "queued_midi", max: MIDI_LIMITS.queued });
+    }
+    const at = (t: number): number => (lead > 0 ? now + Math.round((lead + t) * fs) : 0);
+    const events = messages.map((m) => ({ at: at(m.t), bytes: m.bytes, live: true as const })).sort((x, y) => x.at - y.at); // 同じ時刻は配列の順
+    this.backend.scheduleMidi!(events);
+    if (lead > 0) for (const e of events) this.midiPending.push(e.at);
+    const warnings: Warning[] = [];
+    if (!this.state.modules.some((m) => m.type === MIDI_TYPE)) {
+      warnings.push({ code: "no_midi_module", message: `パッチに ${MIDI_TYPE}(MIDI-CV)がないので、MIDI は音にならない`, details: {} });
+    }
+    const ignored = messages.filter((m) => !synthUses(m.bytes)).length;
+    if (ignored > 0) warnings.push({ code: "midi_ignored", message: `シンセが使わない種類の MIDI メッセージが ${ignored} 件ある(使うのはノート・CC・ピッチベンド・クロック)`, details: { count: ignored } });
+    const times = messages.map((m) => m.t);
+    const sec = (t: number): number => Math.round((lead + t) * 1000) / 1000;
+    return { result: { count: messages.length, starts_in: sec(times.reduce((x, y) => Math.min(x, y))), ends_in: sec(times.reduce((x, y) => Math.max(x, y))) }, warnings };
+  }
+
+  /** CMD-36 midi.read。 */
+  private cmdMidiRead(args: Args): ExecOutput {
+    const { since, limit } = parseLogRead(args);
+    return { result: { ...this.midiInput.read(since, limit), inputs: this.midiInputs() }, warnings: [] };
+  }
+
+  /** CMD-37 output.read。音声が止まっていても、それまでに出した音符は読める。 */
+  private cmdOutputRead(args: Args): ExecOutput {
+    const { since, limit } = parseLogRead(args);
+    const s = this.backend.status();
+    const r = this.backend.outputRead?.(since, limit) ?? { audio: null, messages: [], next_since: 0, missed: 0, now: 0 };
+    return { result: { ...r, audio: s.audioState === "running" ? r.audio : null }, warnings: [] };
   }
 
   private cmdPromptSend(args: Args, ctx: Ctx): ExecOutput {

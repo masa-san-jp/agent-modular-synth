@@ -4,7 +4,9 @@ import { OutputStage, OutputStageConfig, PROVISIONAL } from "../audio/output-sta
 import { Engine } from "../engine/engine.js";
 import { ModuleFactory, SynthModule } from "../engine/module.js";
 import type { MidiEventAt } from "./performance.js";
-import { AudioBackend, BackendStatus, MeterReading, SetLevelResult } from "./session.js";
+import { OutputProbe } from "../audio/output-probe.js";
+import { SeqLog, trackHeld } from "./midi-io.js";
+import { AudioBackend, OutputEntry, OutputReading, BackendStatus, MeterReading, SetLevelResult } from "./session.js";
 import { ActorKind, Cable, Patch, PatchModule } from "./types.js";
 
 type Op = () => void;
@@ -20,6 +22,12 @@ export class EngineBackend implements AudioBackend {
   /** 予約済みの演奏入力(サンプル時刻の昇順)。`scheduleHead` より前は処理済み。 */
   private schedule: MidiEventAt[] = [];
   private scheduleHead = 0;
+  /** 出しているものの観測(output.read)。書き出しと性能の測定では使わないので、`observe()` を呼ぶまで動かさない。 */
+  private probe: OutputProbe | null = null;
+  private probeDirty = false;
+  private outputLog = new SeqLog<OutputEntry>();
+  /** midi.send で鳴らし、まだ離していないノート(チャンネル 0〜15 × 128 + ノート番号)。すべて捨てるときに止める。 */
+  private liveHeld = new Set<number>();
   /** 楽譜が動かしているパラメータ(キーは "モジュールID\u0000名前")と、動かす前のパッチの値。演奏が終わる・止まると戻す。 */
   private overrides = new Map<string, { id: string; name: string; original: number }>();
   /** 進行中の、直線で動かす変化。 */
@@ -66,16 +74,21 @@ export class EngineBackend implements AudioBackend {
     // 新しいエンジンはパッチの値で始まる。楽譜が動かしていた分は、ここで終わり(予約済みの変化は、この後も届く)
     this.overrides.clear();
     this.ramps = [];
+    this.probeDirty = true;
     this.stage.reduce("patch_replaced");
   }
 
   addModule(module: PatchModule): void {
     const mod = this.make(module); // 生成の失敗は、この場で例外にする(Session がロールバックする)
-    this.pending.push(() => this.engine.add(module.id, mod));
+    this.pending.push(() => {
+      this.probeDirty = true;
+      this.engine.add(module.id, mod);
+    });
   }
 
   removeModule(moduleId: string): void {
     this.pending.push(() => {
+      this.probeDirty = true;
       this.engine.remove(moduleId);
       for (const [key, o] of [...this.overrides]) if (o.id === moduleId) this.overrides.delete(key);
       this.ramps = this.ramps.filter((r) => r.id !== moduleId);
@@ -83,11 +96,17 @@ export class EngineBackend implements AudioBackend {
   }
 
   connect(cable: Cable): void {
-    this.pending.push(() => this.engine.connect(cable.from.module, cable.from.port, cable.to.module, cable.to.port));
+    this.pending.push(() => {
+      this.probeDirty = true;
+      this.engine.connect(cable.from.module, cable.from.port, cable.to.module, cable.to.port);
+    });
   }
 
   disconnect(cable: Cable): void {
-    this.pending.push(() => this.engine.disconnect(cable.to.module, cable.to.port));
+    this.pending.push(() => {
+      this.probeDirty = true;
+      this.engine.disconnect(cable.to.module, cable.to.port);
+    });
   }
 
   setParam(moduleId: string, param: string, value: number): void {
@@ -147,6 +166,7 @@ export class EngineBackend implements AudioBackend {
 
   stop(): void {
     this.running = false;
+    this.probe?.stop(this.sampleTime);
     this.clearSchedule(); // 止まっている間はサンプル時刻が進まないので、予約は意味を失う
     this.stage.stop();
   }
@@ -171,23 +191,32 @@ export class EngineBackend implements AudioBackend {
   scheduleMidi(events: readonly MidiEventAt[]): void {
     if (events.length === 0) return;
     const rest = this.schedule.slice(this.scheduleHead);
-    const add: MidiEventAt[] = events.map((e) => ("bytes" in e ? { at: e.at, bytes: [...e.bytes] } : { at: e.at, param: { ...e.param } }));
+    const add: MidiEventAt[] = events.map((e) => ("bytes" in e ? { at: e.at, bytes: [...e.bytes], ...(e.live ? { live: true as const } : {}) } : { at: e.at, param: { ...e.param } }));
     // 既存の予約の末尾より後なら、後ろへ足すだけ(続きの楽譜はこの形)。そうでなければ並べ直す(同じ時刻は先に予約した方が先)
     const sorted = rest.length === 0 || add[0]!.at >= rest[rest.length - 1]!.at;
-    this.schedule = sorted ? rest.concat(add) : rest.concat(add).sort((x, y) => x.at - y.at);
+    // すぐに送る MIDI(CC の連続など)は、すべての予約より前: 並べ直さない(音声の処理の中なので、長い楽譜の間も軽く済ませる)
+    const first = !sorted && add[add.length - 1]!.at < rest[0]!.at;
+    this.schedule = sorted ? rest.concat(add) : first ? add.concat(rest) : rest.concat(add).sort((x, y) => x.at - y.at);
     this.scheduleHead = 0;
   }
 
   /**
    * 予約をすべて捨てる。捨てた予約のうちノートオフは、その場で渡す(鳴っている音を止める)。
    * 楽譜が動かしていたパラメータは、パッチの値へ戻す。
+   * `keepLive` が true なら楽譜の分だけを捨てる。そうでなければ midi.send の予約も捨て、それで鳴らしたノートも離す。
    */
-  clearSchedule(): void {
+  clearSchedule(keepLive?: true): void {
+    const kept: MidiEventAt[] = [];
     for (let i = this.scheduleHead; i < this.schedule.length; i++) {
       const e = this.schedule[i]!;
-      if ("bytes" in e && ((e.bytes[0] ?? 0) & 0xf0) === 0x80) this.midi(e.bytes);
+      if (keepLive && "bytes" in e && e.live) kept.push(e);
+      else if ("bytes" in e && ((e.bytes[0] ?? 0) & 0xf0) === 0x80) this.midi(e.bytes);
     }
-    this.schedule = [];
+    if (!keepLive) {
+      for (const k of this.liveHeld) this.midi([0x80 | (k >> 7), k & 0x7f, 0]);
+      this.liveHeld.clear();
+    }
+    this.schedule = kept;
     this.scheduleHead = 0;
     this.ramps = [];
     for (const o of this.overrides.values()) {
@@ -204,6 +233,7 @@ export class EngineBackend implements AudioBackend {
   private fire(e: MidiEventAt, t: number): void {
     if ("bytes" in e) {
       this.midi(e.bytes);
+      if (e.live) trackHeld(this.liveHeld, e.bytes);
       return;
     }
     const { module: id, name, value, ramp } = e.param;
@@ -338,7 +368,10 @@ export class EngineBackend implements AudioBackend {
   sync(state: { levelDb: number; agentMaxLevelDb: number; panic: boolean; running: boolean }): void {
     this.running = state.running === true;
     if (this.running) this.stage.start();
-    else this.stage.stop();
+    else {
+      this.probe?.stop(this.sampleTime);
+      this.stage.stop();
+    }
     this.stage.adopt(state.levelDb, state.agentMaxLevelDb, state.panic);
   }
 
@@ -348,6 +381,19 @@ export class EngineBackend implements AudioBackend {
       const m = this.engine.get(id) as unknown as { midi?: (b: readonly number[]) => void };
       if (typeof m.midi === "function") m.midi(bytes);
     }
+  }
+
+  /** 出しているものの観測を始める(output.read)。音の計算の結果は変わらない。 */
+  observe(): OutputProbe {
+    this.probeDirty = true;
+    return (this.probe ??= new OutputProbe(this.fs));
+  }
+
+  /** ワークレットを介さずに使うとき(試験など)の output.read。 */
+  outputRead(since: number | null, limit: number): OutputReading {
+    const probe = this.probe ?? this.observe();
+    for (const n of probe.takeNotes()) this.outputLog.push({ t: n.at / this.fs, module: n.module, bytes: n.bytes, cents: n.cents });
+    return { audio: probe.audio, ...this.outputLog.read(since, limit), now: this.sampleTime / this.fs };
   }
 
   /** 出力保護の状態(リミッターの利得など)と、観測区間のピーク(読むと 0 に戻る)。 */
@@ -367,6 +413,11 @@ export class EngineBackend implements AudioBackend {
     const preL = out.output("PRE_L").values;
     const preR = out.output("PRE_R").values;
     const st = this.stage;
+    const probe = this.probe;
+    if (probe && this.probeDirty) {
+      this.probeDirty = false;
+      probe.rebuild(this.engine, this.sampleTime);
+    }
     const sched = this.schedule;
     for (let i = 0; i < left.length; i++) {
       // 予約済みの演奏入力のうち、このサンプルの時刻になったものを渡す(サンプル単位で正確。ブロック長に依らない)
@@ -383,6 +434,7 @@ export class EngineBackend implements AudioBackend {
       st.step(preL[0]!, preR[0]!);
       left[i] = st.outL[0]!;
       right[i] = st.outR[0]!;
+      if (probe) probe.step(this.sampleTime + i, st.outL[0]!, st.outR[0]!);
     }
     this.sampleTime += left.length;
   }

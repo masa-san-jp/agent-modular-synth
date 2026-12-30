@@ -86,11 +86,11 @@ function isObj(v: unknown): v is Obj {
 }
 
 /** ツールの入力 → 要求の封筒(§3.1)。expected_revision と idempotency_key は、指定されたときだけ渡す。 */
-export function buildRequest(tool: ToolDef, input: Obj, clientId: string): Obj {
+export function buildRequest(tool: Pick<ToolDef, "command">, input: Obj, clientId: string, idPrefix = "mcp"): Obj {
   const { expected_revision, idempotency_key, ...args } = input;
   return {
     v: 1,
-    request_id: `mcp-${randomUUID()}`,
+    request_id: `${idPrefix}-${randomUUID()}`,
     command: tool.command,
     args,
     ...("expected_revision" in input ? { expected_revision } : {}),

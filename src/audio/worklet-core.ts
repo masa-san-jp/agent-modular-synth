@@ -2,6 +2,7 @@
 // src/audio/worklet.ts はこれを AudioWorkletProcessor に包むだけ。
 import { EngineBackend } from "../control/backend.js";
 import type { ModuleFactory } from "../engine/module.js";
+import type { OutputProbe } from "./output-probe.js";
 import type { FromWorklet, PerfStats, ToWorklet, WorkletStatus } from "./messages.js";
 
 /** 負荷値の度数の区間の幅と数(0.05 × 80 = 4.0 まで。それ以上は最後の区間)。 */
@@ -15,6 +16,7 @@ export interface PerfClock {
 
 export class WorkletCore {
   readonly be: EngineBackend;
+  private readonly probe: OutputProbe;
   /** 受け取って処理したメッセージの数。 */
   private received = 0;
   /** 音声の処理が例外で止まっているか。パッチ全体が届く(apply)まで無音を出す。 */
@@ -41,6 +43,7 @@ export class WorkletCore {
     private readonly perfClock: PerfClock | null = null,
   ) {
     this.be = new EngineBackend(fs, registry);
+    this.probe = this.be.observe();
   }
 
   private error(e: unknown, resync: boolean): void {
@@ -111,7 +114,7 @@ export class WorkletCore {
           be.scheduleMidi(msg.events);
           break;
         case "clear_schedule":
-          be.clearSchedule();
+          be.clearSchedule(msg.keepLive);
           break;
       }
     } catch (e) {
@@ -191,6 +194,7 @@ export class WorkletCore {
       activity: this.be.activity(),
       overrides: this.be.overrideValues(),
       meters,
+      output: { notes: this.probe.takeNotes(), audio: this.probe.audio },
       ...(this.perfOn ? { perf: this.perfStats() } : {}),
       received: this.received,
     };

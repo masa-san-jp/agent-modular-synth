@@ -182,7 +182,7 @@ export type ToolDetail = "compact" | "full";
 const ENVELOPE_KEYS = ["expected_revision", "idempotency_key"];
 
 /**
- * LLM に渡すツールの一覧(MCP と同じ 30 個。エージェントに許されたコマンドだけ)。
+ * LLM に渡すツールの一覧(MCP と同じ 33 個。エージェントに許されたコマンドだけ)。
  * - compact(既定): 英語で、文脈を節約する。説明は「何をするか」と使い方の注意だけ(english.ts の訳)。
  *   封筒の項目(expected_revision、idempotency_key)と検査だけの項目を除く。引数の形・値の範囲・選択肢はそのまま。
  *   訳のない説明は日本語のまま残る(試験で見つける)。

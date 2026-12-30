@@ -99,6 +99,13 @@ export class Engine {
     return m;
   }
 
+  /** その出力に、ケーブルがつながっているか。 */
+  outputConnected(id: string, port: string): boolean {
+    const i = this.get(id).def.outputs.findIndex((p) => p.name === port);
+    for (const c of this.cables.values()) if (c.fromModule === id && c.fromPort === i) return true;
+    return false;
+  }
+
   ids(): string[] {
     return [...this.modules.keys()];
   }

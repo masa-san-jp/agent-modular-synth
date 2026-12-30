@@ -14,6 +14,7 @@ import { REGISTRY } from "../modules/registry.js";
 import type { ServerToTab, TabToServer } from "../server/protocol.js";
 import { MidiLink } from "./midi.js";
 import type { MidiState } from "./midi.js";
+import type { MidiSource } from "../control/midi-io.js";
 import { createRackView } from "./rack-view.js";
 import type { RackView } from "./rack-view.js";
 import { createEditor } from "./ui.js";
@@ -238,6 +239,7 @@ const session = new Session({
   backend,
   sessionId: `tab-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e9).toString(36)}`,
   ...(restored ? { patch: restored.patch, revision: restored.revision } : {}),
+  midiInputs: () => (midi.current.kind === "ready" ? [...midi.current.inputs] : []),
 });
 /** 起動時のリビジョン(自動保存から復元した値、または 0)。 */
 const initialRevision = session.revision;
@@ -592,10 +594,15 @@ function setupViews(): void {
 
 // ---- MIDI 機器(Web MIDI)。画面鍵盤と同じ経路でエンジンへ渡す ----
 let midiMessages = 0;
+/** 人の演奏(画面鍵盤・MIDI 機器)を鳴らし、エージェントが読めるように覚える(midi.read)。 */
+function playMidi(bytes: number[], source: MidiSource, device: string | null): void {
+  session.noteMidiInput(bytes, source, device, Date.now());
+  backend.midi(bytes);
+}
 const midi = new MidiLink({
-  onMessage: (bytes) => {
+  onMessage: (bytes, device) => {
     midiMessages++;
-    backend.midi(bytes);
+    playMidi(bytes, "device", device);
   },
   onChange: (state) => {
     backend.midiAvailable = state.kind === "ready";
@@ -989,8 +996,18 @@ window.addEventListener("DOMContentLoaded", () => {
     b.textContent = name;
     b.dataset.note = String(60 + i);
     const note = 60 + i;
-    b.addEventListener("pointerdown", () => backend.midi([0x90, note, 100]));
-    for (const ev of ["pointerup", "pointerleave", "pointercancel"]) b.addEventListener(ev, () => backend.midi([0x80, note, 0]));
+    let down = false; // 押していない鍵の上をポインタが通っただけでは、ノートオフを送らない
+    b.addEventListener("pointerdown", () => {
+      down = true;
+      playMidi([0x90, note, 100], "keyboard", null);
+    });
+    for (const ev of ["pointerup", "pointerleave", "pointercancel"]) {
+      b.addEventListener(ev, () => {
+        if (!down) return;
+        down = false;
+        playMidi([0x80, note, 0], "keyboard", null);
+      });
+    }
     keys.appendChild(b);
   });
   render();

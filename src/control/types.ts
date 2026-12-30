@@ -73,7 +73,7 @@ export interface ActorInfo {
   client_id?: string;
 }
 
-export type WarningCode = "type_mismatch" | "duplicate_seed" | "migrated" | "param_defaulted" | "no_midi_module" | "patch_changes_ignored";
+export type WarningCode = "type_mismatch" | "duplicate_seed" | "migrated" | "param_defaulted" | "no_midi_module" | "midi_ignored" | "patch_changes_ignored";
 
 export interface Warning {
   code: WarningCode;

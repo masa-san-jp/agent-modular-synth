@@ -153,6 +153,48 @@ async function main() {
     assert.equal(await a.synth("midiMessages"), n0);
     ok("演奏ではリビジョンが変わらない。3バイトを超えるメッセージは渡さない");
 
+    // ---- 3b) 人の演奏を、エージェントが読む(midi.read) ----
+    const heard = (await agentOk("midi.read")).result;
+    assert.deepEqual(heard.inputs, ["Fake Keys"]);
+    assert.deepEqual(heard.messages.slice(-2).map((m) => [m.source, m.device, m.bytes]), [["device", "Fake Keys", [0x90, 64, 90]], ["device", "Fake Keys", [0x80, 64, 0]]]);
+    await a.page.locator('#keys button[data-note="67"]').dispatchEvent("pointerdown");
+    await a.page.locator('#keys button[data-note="67"]').dispatchEvent("pointerup");
+    await a.page.locator('#keys button[data-note="67"]').dispatchEvent("pointerleave");
+    const keys = (await agentOk("midi.read", { since: heard.next_since })).result;
+    assert.deepEqual(keys.messages.map((m) => [m.source, m.device, m.bytes]), [["keyboard", null, [0x90, 67, 100]], ["keyboard", null, [0x80, 67, 0]]]);
+    ok("画面鍵盤と機器で弾いた MIDI を、エージェントが midi.read で弾いた順に読める");
+
+    // ---- 3c) エージェントが MIDI を送る(midi.send → シンセ) ----
+    await a.waitFor(async () => (await a.synth("status")).peak === 0, "静か");
+    await agentOk("midi.send", { messages: [{ bytes: [0x90, 72, 100] }] });
+    await a.waitFor(async () => (await a.synth("status")).peak > 0.01, "midi.send で鳴る");
+    await a.waitFor(async () => (await agentOk("meter.read", { module_id: "mt", fields: ["level"] })).result.values.level === 1, "ノート72で PITCH は 1 V");
+    await agentOk("score.stop"); // ノートオフを送っていなくても止まる
+    await a.waitFor(async () => (await a.synth("status")).peak === 0, "score.stop で止まる");
+    await agentOk("midi.send", { messages: [{ bytes: [0x90, 60, 100] }, { bytes: [0x80, 60, 0], t: 0.3 }] });
+    await a.waitFor(async () => (await a.synth("status")).peak > 0.01, "時刻つきで鳴る");
+    await a.waitFor(async () => (await a.synth("status")).peak === 0, "時刻つきのノートオフで止まる");
+    ok("エージェントの midi.send で鳴り、ノートオフ・score.stop で止まる");
+
+    // ---- 3d) シンセが出しているものを、エージェントが読む(output.read) ----
+    const start = (await agentOk("output.read")).result.next_since;
+    await agentOk("score.play", { notes: [{ t: 0, dur: 0.8, note: 62, vel: 90 }] });
+    const live = await a.waitFor(async () => {
+      const o = (await agentOk("output.read", { since: start })).result;
+      return o.messages.length === 1 && o.audio && o.audio.peak[0] > 0.01 ? o : null;
+    }, "楽譜の音符と、最終出力の音量");
+    assert.deepEqual([live.messages[0].module, live.messages[0].bytes], ["midi", [0x90, 62, 90]]);
+    await a.page.locator('#keys button[data-note="67"]').dispatchEvent("pointerdown");
+    await a.page.waitForTimeout(100); // 同じ処理ブロックの中で押して離すと、1 サンプルも鳴らない(載らないのが正しい)
+    await a.page.locator('#keys button[data-note="67"]').dispatchEvent("pointerup");
+    const all = await a.waitFor(async () => {
+      const o = (await agentOk("output.read", { since: start })).result;
+      return o.messages.filter((m) => m.bytes[0] === 0x90).length === o.messages.length / 2 && o.messages.some((m) => m.bytes[1] === 67) ? o : null;
+    }, "鍵盤の音符も載り、すべて閉じる");
+    assert.ok(all.messages.every((m) => m.t <= all.now));
+    await a.waitFor(async () => (await a.synth("status")).peak === 0, "静か");
+    ok("楽譜と鍵盤が鳴らした音符と、最終出力の音量を、エージェントが output.read で読める", `peak=${live.audio.peak[0].toFixed(4)}`);
+
     // ---- 4) 抜き差し ----
     await fake('add("k2", "Second Pad")');
     await a.waitFor(async () => (await a.synth("midiState")).inputs.length === 2, "2台目");

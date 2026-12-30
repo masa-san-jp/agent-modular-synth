@@ -7,6 +7,9 @@
   "engines": {
     "node": ">=22"
   },
+  "bin": {
+    "agent-modular-synth": "dist/src/cli/main.js"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json && npm run build:web",
     "build:web": "esbuild src/audio/worklet.ts src/web/main.ts --bundle --format=esm --target=es2022 --outdir=web/dist --entry-names=[name] --log-level=warning",
@@ -31,6 +34,7 @@
     "dev": "npm run build && node dist/src/server/main.js",
     "render": "node dist/src/server/render-cli.js",
     "mcp": "node dist/src/mcp/main.js",
+    "cli": "node dist/src/cli/main.js",
     "check": "npm test && python3 tools/build_module_meta.py --check && python3 tools/validate_specs.py && python3 tools/validate_product_spec.py"
   },
   "devDependencies": {
