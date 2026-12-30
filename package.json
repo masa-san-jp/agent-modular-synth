@@ -32,6 +32,7 @@
     "measure:osc-aliasing": "npm run build && node tools/measure-osc-aliasing.mjs",
     "bench:render": "npm run build && mkdir -p bench/results && node demo/make-performance.mjs demo/techno.mjs bench/results/techno.performance.json && node test/browser/bench-render.cjs bench/results/techno.performance.json --json bench/results/render.json",
     "dev": "npm run build && node dist/src/server/main.js",
+    "try": "npm run build && node tools/try.mjs",
     "render": "node dist/src/server/render-cli.js",
     "mcp": "node dist/src/mcp/main.js",
     "cli": "node dist/src/cli/main.js",

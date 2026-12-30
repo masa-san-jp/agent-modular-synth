@@ -2,6 +2,27 @@
 
 ブラウザとローカルサーバーで動くモジュラーシンセ。**人とエージェントが同じコマンドで操作する。演奏するのはエージェント**(楽譜を書いて送る)。
 
+## 使う(起動して演奏する)
+**リポジトリを開発せず、シンセを弾くだけなら、ここだけ読めばよい。** Node.js 22 以上と、Chrome か Chromium が要る。
+
+1. 起動する(どちらか。動かしたままにするので、バックグラウンドか別のターミナルで)
+   - **人がいて、音を聞かせる**: `npm install && npm run dev` → 人に、表示された URL をブラウザで開いて `START` を押してもらう(音声の開始は人だけ)。
+   - **一人で試す(画面も人も要らない)**: `npm install && npm run try` → `READY` と出たら使える。音はスピーカーに出ないが、鳴った内容は下の手順で読める。DEMO のパッチ(単音)が入っている。
+2. 操作する。以下 `synth` は `node dist/src/cli/main.js` の略
+   ```
+   synth engine.get_status                 # audio_state が running なら鳴らせる
+   synth note C4 --dur 1                   # MIDI のノート。CC は cc 1 64、ピッチベンドは bend 4096
+   synth output.read                       # シンセが実際に鳴らした音符と、最終出力の音量・帯域
+   synth score.play --tempo_bpm 120 --notes '[{"t":0,"dur":1,"note":60},{"t":1,"dur":1,"note":64}]'
+   synth list ; synth help score.play      # 全コマンドと、引数の説明
+   ```
+3. 音作り: `synth patch.get` で今のパッチ、`synth module.list_types` で部品とパラメータを見て、`batch`・`cable.connect`・`param.set` で変える。和音は MIDI-CV の `voices` を増やす(`synth param.set --module_id midi --param voices --value 4`)。曲調ごとの目安は [docs/sound-design-by-style.md](docs/sound-design-by-style.md)、曲の実例は `demo/`。
+4. 曲を続けるには、応答の `remaining`(秒)が尽きる前に次の `score.play` を送る。音声ファイルにするには `synth performance.list` → `synth performance.render --name <名前>`(もう一度呼ぶと進み具合)。止めるのは `synth score.stop`。
+
+- **MCP で使う**: `.mcp.json` があるので、Claude Code ではこのフォルダを開いて接続を承認すれば、同じ操作が `midi_send`・`output_read`・`score_play` などのツールで使える(`npm install` の後)。ほかのクライアントは [docs/mcp-setup.md](docs/mcp-setup.md)。シンセの起動(手順 1)は別に要る。
+- 詳しくは [docs/cli.md](docs/cli.md)。困ったら: ERR-006 = ブラウザで開いていない、ERR-301 = `START` が押されていないか緊急停止中。
+
+## 開発する
 最初に読むもの:
 1. この文書(守ること)
 2. [docs/handoff/20261124-handoff-remaining-work.md](docs/handoff/20261124-handoff-remaining-work.md)(現状と残作業)
