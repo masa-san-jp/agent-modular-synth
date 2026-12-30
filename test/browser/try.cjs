@@ -1,0 +1,65 @@
+// エージェントが一人で試す手順(AGENTS.md の「使う」)の確認。npm run try の起動 → CLI で例の曲 → output.read → 音声ファイル。
+// 使うのは製品の道具だけ(tools/try.mjs、CLI)。保存先は一時フォルダ。
+const assert = require("node:assert/strict");
+const { spawn, execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const root = path.join(__dirname, "..", "..");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function main() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "synth-try-"));
+  const port = 20000 + Math.floor(Math.random() * 20000);
+  const env = { ...process.env, PORT: String(port), SYNTH_URL: `http://127.0.0.1:${port}`, SYNTH_PATCH_DIR: `${dir}/p`, SYNTH_PERFORMANCE_DIR: `${dir}/q`, SYNTH_TOKEN_FILE: `${dir}/token` };
+  delete env.SYNTH_AGENT_TOKEN;
+  const synth = (...args) => JSON.parse(execFileSync(process.execPath, ["dist/src/cli/main.js", ...args], { cwd: root, env, encoding: "utf8" })).result;
+  const p = spawn(process.execPath, ["tools/try.mjs"], { cwd: root, env, stdio: ["ignore", "pipe", "inherit"] });
+  let out = "";
+  p.stdout.on("data", (d) => (out += d));
+  const ended = new Promise((r) => p.once("exit", r));
+  let n = 0;
+  const ok = (name) => (n++, console.log(`ok - ${name}`));
+  try {
+    for (let i = 0; !out.includes("READY"); i++) {
+      assert.ok(i < 300 && p.exitCode === null, "READY にならない");
+      await sleep(100);
+    }
+    assert.equal(synth("engine.get_status").audio_state, "running");
+    ok("npm run try の道具だけで、音声が動作中になる");
+    synth("patch.new");
+    synth("batch", "--ops", "@demo/first-song.patch-ops.json");
+    synth("score.play", "--json", "@demo/first-song.score.json");
+    await sleep(2500);
+    const live = synth("output.read");
+    assert.ok(live.audio.peak[0] > 0.02 && live.audio.peak[0] < 0.5, `peak ${live.audio.peak}`);
+    const started = (module) => live.messages.filter((m) => m.module === module && (m.bytes[0] & 0xf0) === 0x90).map((m) => m.bytes[1]);
+    assert.deepEqual(started("chord_midi").slice(0, 4).sort((x, y) => x - y), [48, 55, 60, 64]);
+    assert.deepEqual(started("lead_midi").slice(0, 2), [72, 76]);
+    ok(`例の曲の和音とメロディが鳴り、output.read で読める (peak=${live.audio.peak[0].toFixed(3)})`);
+    synth("score.stop");
+    await sleep(300);
+    const { name } = synth("performance.list").performances[0];
+    let r = synth("performance.render", "--name", name, "--tail_seconds", "0");
+    for (let i = 0; r.status !== "done"; i++) {
+      assert.ok(i < 100 && r.status !== "failed", JSON.stringify(r));
+      await sleep(300);
+      r = synth("performance.render", "--name", name, "--tail_seconds", "0");
+    }
+    assert.ok(fs.statSync(r.path).size > 100000 && r.peak > 0.1 && r.clip_count === 0, JSON.stringify(r));
+    ok("演奏を音声ファイルにできる");
+  } finally {
+    p.kill();
+    await ended;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  await assert.rejects(fetch(env.SYNTH_URL), "サーバーも終わる");
+  ok("終わらせると、サーバーも止まる");
+  console.log(`エージェントが一人で試す手順の試験: ${n} 項目すべて合格`);
+}
+main().catch((e) => {
+  console.error("エージェントが一人で試す手順の試験: 失敗");
+  console.error(e);
+  process.exit(1);
+});

@@ -2,6 +2,40 @@
 
 ブラウザとローカルサーバーで動くモジュラーシンセ。**人とエージェントが同じコマンドで操作する。演奏するのはエージェント**(楽譜を書いて送る)。
 
+## 使う(起動して演奏する)
+**リポジトリを開発せず、シンセを弾くだけなら、ここだけ読めばよい。** Node.js 22 以上と、Chrome か Chromium が要る。
+
+1. 起動する(どちらか。動かしたままにするので、バックグラウンドか別のターミナルで)
+   - **人がいて、音を聞かせる**: `npm install && npm run dev` → 人に、表示された URL をブラウザで開いて `START` を押してもらう(音声の開始は人だけ)。
+   - **一人で試す(画面も人も要らない)**: `npm install && npm run try` → `READY` と出たら使える。音はスピーカーに出ないが、鳴った内容は下の手順で読める。DEMO のパッチ(単音)が入っている。
+2. 操作する。以下 `synth` は `node dist/src/cli/main.js` の略
+   ```
+   synth engine.get_status                 # audio_state が running なら鳴らせる
+   synth note C4 --dur 1                   # MIDI のノート。CC は cc 1 64、ピッチベンドは bend 4096
+   synth output.read                       # シンセが実際に鳴らした音符と、最終出力の音量・帯域
+   synth score.play --tempo_bpm 120 --notes '[{"t":0,"dur":1,"note":60},{"t":1,"dur":1,"note":64}]'
+   synth list ; synth help score.play      # 全コマンドと、引数の説明
+   ```
+3. 和音とメロディの曲を鳴らす。例をそのまま使い、書き換えていくのが早い([パッチ](demo/first-song.patch-ops.json)、[楽譜](demo/first-song.score.json)。MIDI-CV を 2 つ置き、`channel` 1 = 和音 4 声、2 = メロディに分け、ミキサー卓でまとめる)
+   ```
+   synth patch.new
+   synth batch --ops @demo/first-song.patch-ops.json
+   synth score.play --json @demo/first-song.score.json
+   ```
+4. 音作り: `synth patch.get` で今のパッチ、`synth module.list_types` で部品とパラメータを見て、`batch`・`cable.connect`・`param.set` で変える。
+   - 電圧: 音の高さは 1 V で 1 オクターブ(0 V = C4)。ゲートとエンベロープは 0〜10 V。**VCA は 5 V で全開なので、エンベロープは 0.5 倍して(`MOD-UTL-001` の `gain` 0.5)つなぐ。**
+   - `output.read` の `audio` はマスター音量(始めは -20 dB)の後の値。peak が 0.03〜0.1 なら普通の大きさで、0 なら鳴っていない。
+   - 曲調ごとの目安は [docs/sound-design-by-style.md](docs/sound-design-by-style.md)、大きい曲の実例は `demo/`。
+5. 続ける・止める・音声ファイルにする
+   - 続けるには、応答の `remaining`(秒)が尽きる前に次の `score.play` を送る。止めるのは `synth score.stop`。
+   - 音声ファイル: `synth performance.list` で名前を見て、`synth performance.render --name <名前>`(もう一度呼ぶと進み具合。`done` になったら `path`)。
+   - **音を直して弾き直すときは、先に `synth score.stop` で区切る。** 区切らずに 30 秒以内に弾くと、前の演奏の続きとして 1 つにまとまり、書き出しは**最初の演奏を始めた時点のパッチ**の音になる。演奏が終わっていると応答は `"stopped": false` だが、区切りは付いている。
+
+- **保存場所**: パッチ・演奏データ・音声ファイル・トークンは `~/.agent-modular-synth/` に入る(変えるには、サーバーを起動するときに `SYNTH_PATCH_DIR`・`SYNTH_PERFORMANCE_DIR`・`SYNTH_TOKEN_FILE`。最後のものは CLI と MCP にも同じ値を渡す)。
+- **MCP で使う**: `.mcp.json` があるので、Claude Code ではこのフォルダを開いて接続を承認すれば、同じ操作が `midi_send`・`output_read`・`score_play` などのツールで使える(`npm install` の後)。ほかのクライアントは [docs/mcp-setup.md](docs/mcp-setup.md)。シンセの起動(手順 1)は別に要る。
+- 詳しくは [docs/cli.md](docs/cli.md)。困ったら: ERR-006 = ブラウザで開いていない、ERR-301 = `START` が押されていないか緊急停止中。
+
+## 開発する
 最初に読むもの:
 1. この文書(守ること)
 2. [docs/handoff/20261124-handoff-remaining-work.md](docs/handoff/20261124-handoff-remaining-work.md)(現状と残作業)

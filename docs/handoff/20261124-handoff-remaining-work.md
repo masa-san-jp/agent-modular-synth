@@ -58,11 +58,7 @@ D・E・F は Issue #50。
 - **作業環境の制限**: 外部のサイトの多くは開けない(検索はできる)。X(旧 Twitter)は開けない。
 
 ## 4. 作業環境で実際に演奏するには
-エージェント自身が演奏して確かめる手順(2026-11-24 に実施)。
-1. サーバーを起動し、ヘッドレスのブラウザでタブを開き、人の役として `START` を押す(Playwright)。
-2. MCP アダプタ(`dist/src/mcp/main.js`)を stdio で起動し、`batch` でパッチを組み、`score_play` で楽譜を送る。
-3. `score_get_status` で残りの時間と prompt を読み、残りが尽きる前に次の楽譜を送る。
-4. `performance_list` → `performance_render` で音声ファイルにする。
+`npm run try` で起動し、CLI か MCP で弾いて `output.read` で確かめる。手順は [AGENTS.md](../../AGENTS.md) の「使う」。
 
 楽譜の実例は `demo/`(`piece.mjs`、`techno.mjs`)。音は聞けないので、ミキサー卓(`MOD-MIX-002`)の `meter_read` で音量と帯域を数値で確かめる(`docs/mcp-setup.md` の「演奏のしかた」)。
 

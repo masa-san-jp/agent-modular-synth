@@ -2,6 +2,16 @@
 
 ブラウザおよびローカル環境で動作し、人間とエージェントが操作できるモジュラーシンセを目指すプロジェクトです。仕様(リファレンスDB、機能別モジュール仕様、製品仕様・操作契約)を先に作り、それに沿って実装しています。現在は、18種のモジュールと編集画面、エージェント用API、MCP アダプタまで動きます(下の「実装」)。
 
+## すぐ試す
+Node.js 22 以上と、Chrome か Chromium が要る。
+```
+npm install
+npm run dev     # 表示された URL をブラウザで開き、START、DEMO の順に押す
+node dist/src/cli/main.js note C4 --dur 1    # 別のターミナルから弾く
+node dist/src/cli/main.js output.read        # シンセが鳴らした音符と音量を読む
+```
+**エージェントは [AGENTS.md](AGENTS.md) の「使う」から始める。** 画面も人もいない環境では、`npm run dev` の代わりに `npm run try`(スピーカーには音を出さない)。
+
 ## 進行状況
 | 段階 | Issue | 状態 |
 |---|---|---|

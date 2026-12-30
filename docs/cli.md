@@ -5,7 +5,7 @@ CLI は、共通コマンド([操作契約](../specifications/synthesizer/operat
 
 ## 準備
 1. `npm install`、`npm run dev`(ビルドして起動する)。
-2. 人が、表示された URL をブラウザで開き、`START` を押す(音を出すとき)。
+2. 人が、表示された URL をブラウザで開き、`START` を押す(音を出すとき)。画面も人もいない環境では、1 の `npm run dev` の代わりに `npm run try`(スピーカーには音を出さない)。
 
 ## 書き方
 ```
@@ -25,7 +25,7 @@ node dist/src/cli/main.js <コマンド> [--引数 値 ...]
 - 標準出力は応答の JSON だけ(操作契約 §3.2)。補足は標準エラーに出る。
 - 終了コード: 0 = 成功、1 = 失敗の応答(`ok: false`)、2 = 使い方の誤り(何も送っていない)。
 - 使えるのは MCP のツールと同じ 33 個。人だけが行えるもの(音声の開始、緊急停止の解除、パッチの削除、指示の送信)はない。
-- 環境変数は MCP アダプタと同じ(`SYNTH_URL`、`SYNTH_AGENT_TOKEN`、`SYNTH_TOKEN_FILE`、`SYNTH_CLIENT_ID`。既定の名前は `cli`)。
+- 環境変数は MCP アダプタと同じ(`SYNTH_URL`、`SYNTH_AGENT_TOKEN`、`SYNTH_TOKEN_FILE`、`SYNTH_CLIENT_ID`。既定の名前は `cli`)。保存先を変えるのはサーバー側の `SYNTH_PATCH_DIR`・`SYNTH_PERFORMANCE_DIR`。
 
 ## MIDI
 | 使い方 | 内容 |
