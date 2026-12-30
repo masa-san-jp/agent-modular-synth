@@ -28,8 +28,8 @@ export type ToWorklet =
   | { type: "sync"; levelDb: number; agentMaxLevelDb: number; panic: boolean; running: boolean }
   /** 楽譜の予約(サンプル時刻つきの演奏入力と、パラメータの変化。時刻の昇順)。 */
   | { type: "schedule"; events: ScheduledEvent[] }
-  /** 予約をすべて捨て、鳴っている音を止める。 */
-  | { type: "clear_schedule" }
+  /** 予約をすべて捨て、鳴っている音を止める。`keepLive` が true なら、楽譜の分だけ(midi.send の予約は残す)。 */
+  | { type: "clear_schedule"; keepLive?: true }
   /** 演奏入力(画面鍵盤・Web MIDI)。全ての MIDI-CV モジュールへ渡す。コマンド・履歴の対象外(DEC-008)。 */
   | { type: "midi"; bytes: number[] };
 

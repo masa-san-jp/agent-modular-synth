@@ -71,6 +71,8 @@ export type ScheduledEvent =
       /** 音声側のサンプル時刻(処理したサンプルの通算)。 */
       at: number;
       bytes: number[];
+      /** 楽譜ではなく midi.send で送られたもの(CMD-35)。楽譜の終わり・置き換えでは捨てない。 */
+      live?: true;
     }
   | {
       at: number;

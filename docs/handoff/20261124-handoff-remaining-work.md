@@ -7,12 +7,13 @@
 | 範囲 | 状態 | 入口 |
 |---|---|---|
 | モジュール 20 種、エンジン、出力保護 | 実装済み。検証例 288 件が合格 | `src/modules/`、`src/engine/`、`specifications/modules/` |
-| 共通コマンド 34 個(人とエージェント共通) | 実装済み | `specifications/synthesizer/operation-contract.md`、`src/control/` |
-| ローカルサーバー、MCP アダプタ(ツール 30 個) | 実装済み | `src/server/`、`src/mcp/`、`docs/mcp-setup.md` |
+| 共通コマンド 36 個(人とエージェント共通) | 実装済み | `specifications/synthesizer/operation-contract.md`、`src/control/` |
+| ローカルサーバー、MCP アダプタ(ツール 32 個) | 実装済み | `src/server/`、`src/mcp/`、`docs/mcp-setup.md` |
 | エージェントの演奏(楽譜、続きの楽譜、prompt、パラメータの変化) | 実装済み | 操作契約 §6.2、`src/control/performance.ts` |
 | 演奏データの自動保存・再演奏・演奏の長さ | 実装済み | 操作契約 §6.3、データ契約 §15 |
 | 演奏せずに音声ファイル(WAV)を書き出す | 実装済み | `performance.render`、`npm run render -- <名前>` |
 | 画面(ラック、単色、文章なし) | オーナーが「一旦これで」と確定 | `docs/design/20261123-ui-visual-direction-single-hue-wash.md` |
+| エージェントの MIDI 入出力(`midi.send`・`midi.read`)とコマンド行の道具(Issue #65、DEC-031) | 実装済み(出力機器は試験用の機器で確認。実機は未確認) | 操作契約 §6.4、`src/control/midi-io.ts`、`src/cli/`、`docs/cli.md` |
 | MIDI 機器の接続 | 実装済み(試験用の機器で確認。実機は未確認) | `src/web/midi.ts` |
 
 試験の規模(2026-11-24): 単体試験 711 件(合格 707、スキップ 4)、ブラウザ試験 7 種 90 項目。

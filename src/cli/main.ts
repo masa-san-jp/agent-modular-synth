@@ -1,0 +1,226 @@
+#!/usr/bin/env node
+// コマンド行の道具(DEC-031、docs/cli.md)。共通コマンドを、ローカルサーバーの `POST /api/command` へ送る薄い層で、独自の状態を持たない。
+// 接続先・トークン・権限(操作者は agent)は MCP アダプタと同じ(src/mcp/adapter.ts)。
+// 標準出力には応答の JSON だけを書く。終了コード: 0 = 成功、1 = 失敗の応答(ok: false)、2 = 使い方の誤り。
+import { readFileSync, writeFileSync } from "node:fs";
+import { MIDI_LIMITS } from "../control/midi-io.js";
+import { PerformanceRecord, SCORE_LIMITS } from "../control/performance.js";
+import { COMMANDS } from "../control/session.js";
+import { AdapterConfig, ConfigError, buildRequest, resolveConfig, sendCommand } from "../mcp/adapter.js";
+import { TOOLS, ToolDef, toolName } from "../mcp/tools.js";
+import { SmfError, performanceToSmf, readSmf, toNotes, toScores } from "../midi/smf.js";
+import { Flags, UsageError, parseNote, splitFlags, toolInput } from "./args.js";
+
+type Obj = Record<string, unknown>;
+
+const USAGE = `使い方: agent-modular-synth <コマンド> [--引数 値 ...]
+
+共通コマンド(MCP のツールと同じ。一覧は list、引数は help <コマンド>):
+  patch.get
+  param.set --module_id vcf1 --param cutoff --value 2.5
+  cable.connect --from vco1.saw --to vcf1.in
+  batch --ops @ops.json          値は @ファイル、@-(標準入力)でも渡せる
+  score.play --json @score.json  引数をまとめて JSON で渡す
+
+MIDI の近道:
+  note C4 E4 67 [--dur 秒] [--vel 強さ] [--ch 1-16] [--at 秒後] [--to 出力機器]
+  cc <番号> <値>              [--ch] [--at] [--to]
+  bend <-8192〜8191>          [--ch] [--at] [--to]
+  raw "90 3C 64" "80 3C 00"   [--at] [--to]   16 進のバイト列
+  listen [--interval ミリ秒] [--seconds 秒]     人の演奏を 1 行 1 件の JSON で出し続ける
+  play-midi <ファイル.mid> [--mode append|replace]   音符を楽譜として演奏する(演奏データに残る)
+  play-midi <ファイル.mid> --raw [--to 出力機器]     CC やピッチベンドも含めて、そのまま送る
+  export-midi <演奏データの名前> <出力.mid>
+
+ほか:
+  list                共通コマンドの一覧
+  help <コマンド>     説明と引数(JSON スキーマ)
+`;
+
+let config: AdapterConfig;
+
+async function send(command: string, args: Obj = {}): Promise<Obj> {
+  return sendCommand(config, buildRequest({ command }, args, config.clientId, "cli"));
+}
+
+function print(v: unknown): void {
+  process.stdout.write(`${JSON.stringify(v, null, process.stdout.isTTY ? 2 : 0)}\n`);
+}
+
+/** 応答を出し、終了コードを決める。 */
+function finish(response: Obj): boolean {
+  print(response);
+  if (response.ok !== true) process.exitCode = 1;
+  return response.ok === true;
+}
+
+function findTool(name: string | undefined): ToolDef {
+  if (name === undefined) throw new UsageError("コマンドの名前がない");
+  const tool = TOOLS.find((t) => t.command === name || t.name === toolName(name));
+  if (!tool && COMMANDS[name]?.humanOnly) throw new UsageError(`${name} は、人が画面で行う操作(エージェントはできない)`);
+  if (!tool) throw new UsageError(`${name} というコマンドはない(一覧は list)`);
+  return tool;
+}
+
+/** 近道のコマンドの `--名前` を確かめて、数値として読む。 */
+function options(f: Flags, allowed: readonly string[]): (name: string, fallback: number) => number {
+  for (const k of f.flags.keys()) if (!allowed.includes(k)) throw new UsageError(`引数 --${k} はない(${allowed.map((a) => `--${a}`).join(", ")})`);
+  return (name, fallback) => {
+    const v = f.flags.get(name);
+    if (v === undefined) return fallback;
+    if (v === true || v.trim() === "" || !Number.isFinite(Number(v))) throw new UsageError(`--${name} は数値`);
+    return Number(v);
+  };
+}
+function integer(what: string, text: string | undefined, min: number, max: number): number {
+  const v = Number(text);
+  if (text === undefined || text.trim() === "" || !Number.isInteger(v) || v < min || v > max) throw new UsageError(`${what}は ${min}〜${max} の整数: ${text ?? "(なし)"}`);
+  return v;
+}
+function destination(f: Flags): Obj {
+  const to = f.flags.get("to");
+  if (to === true) throw new UsageError("--to の値がない");
+  return to === undefined ? {} : { to };
+}
+
+async function midiShortcut(name: string, f: Flags): Promise<void> {
+  const common = ["at", "to"];
+  const opt = options(f, name === "note" ? ["dur", "vel", "ch", ...common] : name === "raw" ? common : ["ch", ...common]);
+  const at = opt("at", 0);
+  const c = integer("--ch ", String(opt("ch", 1)), 1, 16) - 1;
+  let messages: { t: number; bytes: number[] }[];
+  if (name === "note") {
+    if (f.positional.length === 0) throw new UsageError("音の高さがない(例: note C4 E4 G4)");
+    const vel = integer("--vel ", String(opt("vel", 100)), 1, 127);
+    const dur = opt("dur", 0.5);
+    if (!(dur > 0)) throw new UsageError("--dur は 0 より大きい数");
+    const notes = f.positional.map(parseNote);
+    messages = [...notes.map((n) => ({ t: at, bytes: [0x90 | c, n, vel] })), ...notes.map((n) => ({ t: at + dur, bytes: [0x80 | c, n, 0] }))];
+  } else if (name === "raw") {
+    if (f.positional.length === 0) throw new UsageError('バイト列がない(例: raw "90 3C 64")');
+    messages = f.positional.map((text) => {
+      const parts = text.trim().split(/[\s,]+/);
+      if (!parts.every((x) => /^(0x)?[0-9a-f]{1,2}$/i.test(x))) throw new UsageError(`16 進のバイト列ではない: ${text}`);
+      return { t: at, bytes: parts.map((x) => parseInt(x.replace(/^0x/i, ""), 16)) };
+    });
+  } else {
+    const want = name === "cc" ? 2 : 1;
+    if (f.positional.length !== want) throw new UsageError(name === "cc" ? "cc <番号> <値>" : "bend <-8192〜8191>");
+    if (name === "cc") messages = [{ t: at, bytes: [0xb0 | c, integer("CC の番号", f.positional[0], 0, 127), integer("CC の値", f.positional[1], 0, 127)] }];
+    else {
+      const v = integer("ピッチベンド", f.positional[0], -8192, 8191) + 8192;
+      messages = [{ t: at, bytes: [0xe0 | c, v & 0x7f, v >> 7] }];
+    }
+  }
+  finish(await send("midi.send", { messages, ...destination(f) }));
+}
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+async function listen(f: Flags): Promise<void> {
+  const opt = options(f, ["interval", "seconds"]);
+  const interval = Math.max(10, opt("interval", 50));
+  const until = Date.now() + opt("seconds", Infinity) * 1000;
+  // 始めた時点より後の演奏だけを出す
+  let r = await send("midi.read", { limit: 1 });
+  let session = r.session_id;
+  while (r.ok === true) {
+    const result = r.result as { messages: Obj[]; next_since: number; missed: number };
+    if (Date.now() >= until) return;
+    await sleep(Math.min(interval, Math.max(0, until - Date.now())));
+    r = await send("midi.read", { since: result.next_since, limit: MIDI_LIMITS.log });
+    if (r.ok === true && r.session_id !== session) {
+      // タブが読み込み直された: 番号が 1 に戻っている
+      session = r.session_id;
+      r = await send("midi.read", { since: 0, limit: MIDI_LIMITS.log });
+    }
+    if (r.ok !== true) break;
+    const got = r.result as { messages: Obj[]; missed: number };
+    if (got.missed > 0) console.error(`${got.missed} 件を読み損ねた`);
+    for (const m of got.messages) process.stdout.write(`${JSON.stringify(m)}\n`);
+  }
+  finish(r);
+}
+
+async function playMidi(f: Flags): Promise<void> {
+  const raw = f.flags.get("raw") === true;
+  options(f, raw ? ["raw", "to"] : ["mode"]);
+  if (f.positional.length !== 1) throw new UsageError("play-midi <ファイル.mid>");
+  const mode = f.flags.get("mode") ?? "append";
+  if (mode !== "append" && mode !== "replace") throw new UsageError("--mode は append か replace");
+  let data: Uint8Array;
+  try {
+    data = readFileSync(f.positional[0]!);
+  } catch (e) {
+    throw new UsageError(`${f.positional[0]} を読めない: ${e instanceof Error ? e.message : e}`);
+  }
+  const events = readSmf(data);
+  if (raw) {
+    if (events.length === 0) throw new UsageError("MIDI ファイルにメッセージがない");
+    finish(await send("midi.send", { messages: events, ...destination(f) }));
+    return;
+  }
+  const { notes, others } = toNotes(events);
+  if (notes.length === 0) throw new UsageError("MIDI ファイルに音符がない");
+  if (others > 0) console.error(`音符でないメッセージ(CC、ピッチベンドなど)${others} 件は送らない。含めるには --raw`);
+  const scores = toScores(notes, SCORE_LIMITS.notes, SCORE_LIMITS.lengthSeconds);
+  for (const [i, s] of scores.entries()) {
+    const args = { ...s, mode: i === 0 ? mode : "append" };
+    let r = await send("score.play", args);
+    // 長い曲: 予約の上限に達したら、演奏が進んで空くまで待つ
+    while (i > 0 && r.ok !== true && ["queued_notes", "score_horizon_seconds"].includes(String(((r.error as Obj).details as Obj | undefined)?.limit))) {
+      await sleep(2000);
+      r = await send("score.play", args);
+    }
+    if (!finish(r)) return;
+  }
+}
+
+async function exportMidi(f: Flags): Promise<void> {
+  options(f, []);
+  const [name, out] = f.positional;
+  if (f.positional.length !== 2 || !name || !out) throw new UsageError("export-midi <演奏データの名前> <出力.mid>");
+  const r = await send("performance.read", { name });
+  if (r.ok !== true) {
+    finish(r);
+    return;
+  }
+  const { data, notes, params } = performanceToSmf((r.result as { performance: PerformanceRecord }).performance);
+  if (params > 0) console.error(`パラメータの変化 ${params} 件は、MIDI で表せないので入らない`);
+  writeFileSync(out, data);
+  print({ ok: true, file: out, bytes: data.length, notes });
+}
+
+async function main(argv: string[]): Promise<void> {
+  const [name, ...rest] = argv;
+  if (name === undefined || name === "--help" || name === "-h" || (name === "help" && rest.length === 0)) {
+    process.stdout.write(USAGE);
+    if (name === undefined) process.exitCode = 2;
+    return;
+  }
+  if (name === "list") {
+    for (const t of TOOLS) process.stdout.write(`${t.command.padEnd(22)} ${t.annotations.title}\n`);
+    return;
+  }
+  if (name === "help") {
+    const t = findTool(rest[0]);
+    process.stdout.write(`${t.command}\n${t.description}\n\n${JSON.stringify(t.inputSchema, null, 2)}\n`);
+    return;
+  }
+  config = resolveConfig({ ...process.env, SYNTH_CLIENT_ID: process.env.SYNTH_CLIENT_ID || "cli" });
+  if (["note", "cc", "bend", "raw"].includes(name)) return midiShortcut(name, splitFlags(rest));
+  if (name === "listen") return listen(splitFlags(rest));
+  if (name === "play-midi") return playMidi(splitFlags(rest, ["raw"]));
+  if (name === "export-midi") return exportMidi(splitFlags(rest));
+  const tool = findTool(name);
+  finish(await send(tool.command, toolInput(tool, rest)));
+}
+
+// 出力の先(head など)が閉じたら、静かに終わる
+process.stdout.on("error", (e: NodeJS.ErrnoException) => process.exit(e.code === "EPIPE" ? 0 : 1));
+
+main(process.argv.slice(2)).catch((e) => {
+  const usage = e instanceof UsageError || e instanceof ConfigError || e instanceof SmfError;
+  console.error(`agent-modular-synth: ${e instanceof Error ? e.message : e}`);
+  process.exitCode = usage ? 2 : 1;
+});

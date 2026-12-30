@@ -6,6 +6,7 @@
 // 下の TABLE と ARGS は契約 §6 の写し。コマンドの集合・権限・batch の可否は src/control/session.ts の COMMANDS と
 // 一致し、表の各列は契約の文書と一致することを試験(test/mcp.test.ts)で確かめる。
 import { ALL_READOUT_NAMES, COMMANDS } from "../control/session.js";
+import { MIDI_LIMITS } from "../control/midi-io.js";
 import { REGISTRY } from "../modules/registry.js";
 
 type Schema = Record<string, unknown>;
@@ -26,7 +27,7 @@ export interface CommandRow {
   undoNote?: string;
 }
 
-/** 契約 §6 の表(CMD-01〜34)。「人のみ」の4件は載せるが、ツールにはしない(COMMANDS の humanOnly で除く)。 */
+/** 契約 §6 の表(CMD-01〜36)。「人のみ」の4件は載せるが、ツールにはしない(COMMANDS の humanOnly で除く)。 */
 export const TABLE: readonly CommandRow[] = [
   { id: "CMD-01", command: "module.list_types", summary: "モジュール種別の定義を列挙", changes: false, undo: "na" },
   { id: "CMD-02", command: "module.add", summary: "モジュールを追加", changes: true, undo: "yes" },
@@ -62,6 +63,8 @@ export const TABLE: readonly CommandRow[] = [
   { id: "CMD-32", command: "performance.replay", summary: "保存された演奏データを再演奏する(パッチを置き換える)", changes: true, undo: "yes" },
   { id: "CMD-33", command: "performance.set_plan", summary: "演奏の長さの予定を決める(決めなければ、止めるまで続く)", changes: false, undo: "no" },
   { id: "CMD-34", command: "performance.render", summary: "保存された演奏データを、演奏せずに音声ファイル(WAV)へ書き出す", changes: false, undo: "no" },
+  { id: "CMD-35", command: "midi.send", summary: "MIDI メッセージを、シンセ(または接続済みの MIDI 出力機器)へ送る", changes: false, undo: "no" },
+  { id: "CMD-36", command: "midi.read", summary: "画面鍵盤と MIDI 機器から届いた MIDI メッセージと、機器の一覧を読む", changes: false, undo: "na" },
 ];
 
 // ---- 引数(契約 §6 の各コマンドの引数表。値の検査はコマンド処理が行う。ここは形を伝えるだけ) ----
@@ -170,6 +173,43 @@ export const ARGS: Readonly<Record<string, ArgSpec>> = {
     properties: { duration_seconds: { type: ["number", "null"], minimum: 1, maximum: 86400, description: "演奏の長さの予定(秒)。null は「止めるまで続ける」" } },
     required: ["duration_seconds"],
     note: "予定は情報で、この長さで自動的に止まりはしない。score_get_status の plan(予定と経過)を見て、終わりに向けた楽譜を書く。",
+  },
+  "midi.send": {
+    properties: {
+      messages: {
+        type: "array",
+        description: "MIDI メッセージの並び。同じ時刻のものは、この順に届く",
+        minItems: 1,
+        maxItems: MIDI_LIMITS.messages,
+        items: {
+          type: "object",
+          properties: {
+            bytes: {
+              type: "array",
+              items: { type: "integer" },
+              minItems: 1,
+              maxItems: 3,
+              description:
+                "1 通のバイト列(10 進。c = チャンネル - 1)。ノートオン [144+c, ノート番号, 強さ]、ノートオフ [128+c, ノート番号, 0]、CC [176+c, 番号, 値]、ピッチベンド [224+c, 下位 7 ビット, 上位 7 ビット](中央は [224+c, 0, 64])、プログラムチェンジ [192+c, 番号]、クロック [248]、開始 [250]、停止 [252]。SysEx は不可",
+            },
+            t: { type: "number", minimum: 0, maximum: MIDI_LIMITS.horizonSeconds, description: "今から何秒後か。既定 0(すぐに)" },
+          },
+          required: ["bytes"],
+          additionalProperties: false,
+        },
+      },
+      to: str("送り先。synth(既定)= このシンセ。ほかは、MIDI 出力機器の id または名前(midi_read の outputs)"),
+    },
+    required: ["messages"],
+    note:
+      "曲の演奏には score_play を使う(拍で書け、切れ目なく続き、演奏データに残る)。これは、CC・ピッチベンド・その場での反応・外の機器の操作に使う。ノートオンには必ずノートオフを送る(1 回の呼び出しで、t をずらして両方書ける)。鳴り続けたら score_stop。シンセが使うのはノート・CC・ピッチベンド・クロックだけ。人が音声を開始している必要がある。",
+  },
+  "midi.read": {
+    properties: {
+      since: { type: "integer", minimum: 0, description: "この番号より後のメッセージを、古いものから返す(前の応答の next_since を渡す)。省略時は、いちばん新しい limit 件" },
+      limit: { type: "integer", minimum: 1, maximum: MIDI_LIMITS.log, description: "返す数の上限。既定 200" },
+    },
+    note: "人の演奏を聞いて応えるのに使う。載るのは人の演奏だけ(エージェントが送った MIDI と楽譜の音符は載らない)。time は届いた時刻(Unix 時刻のミリ秒)。",
   },
   "score.stop": { properties: {} },
   "score.get_status": { properties: {} },

@@ -4,6 +4,7 @@ import { OutputStage, OutputStageConfig, PROVISIONAL } from "../audio/output-sta
 import { Engine } from "../engine/engine.js";
 import { ModuleFactory, SynthModule } from "../engine/module.js";
 import type { MidiEventAt } from "./performance.js";
+import { trackHeld } from "./midi-io.js";
 import { AudioBackend, BackendStatus, MeterReading, SetLevelResult } from "./session.js";
 import { ActorKind, Cable, Patch, PatchModule } from "./types.js";
 
@@ -20,6 +21,8 @@ export class EngineBackend implements AudioBackend {
   /** 予約済みの演奏入力(サンプル時刻の昇順)。`scheduleHead` より前は処理済み。 */
   private schedule: MidiEventAt[] = [];
   private scheduleHead = 0;
+  /** midi.send で鳴らし、まだ離していないノート(チャンネル 0〜15 × 128 + ノート番号)。すべて捨てるときに止める。 */
+  private liveHeld = new Set<number>();
   /** 楽譜が動かしているパラメータ(キーは "モジュールID\u0000名前")と、動かす前のパッチの値。演奏が終わる・止まると戻す。 */
   private overrides = new Map<string, { id: string; name: string; original: number }>();
   /** 進行中の、直線で動かす変化。 */
@@ -171,23 +174,32 @@ export class EngineBackend implements AudioBackend {
   scheduleMidi(events: readonly MidiEventAt[]): void {
     if (events.length === 0) return;
     const rest = this.schedule.slice(this.scheduleHead);
-    const add: MidiEventAt[] = events.map((e) => ("bytes" in e ? { at: e.at, bytes: [...e.bytes] } : { at: e.at, param: { ...e.param } }));
+    const add: MidiEventAt[] = events.map((e) => ("bytes" in e ? { at: e.at, bytes: [...e.bytes], ...(e.live ? { live: true as const } : {}) } : { at: e.at, param: { ...e.param } }));
     // 既存の予約の末尾より後なら、後ろへ足すだけ(続きの楽譜はこの形)。そうでなければ並べ直す(同じ時刻は先に予約した方が先)
     const sorted = rest.length === 0 || add[0]!.at >= rest[rest.length - 1]!.at;
-    this.schedule = sorted ? rest.concat(add) : rest.concat(add).sort((x, y) => x.at - y.at);
+    // すぐに送る MIDI(CC の連続など)は、すべての予約より前: 並べ直さない(音声の処理の中なので、長い楽譜の間も軽く済ませる)
+    const first = !sorted && add[add.length - 1]!.at < rest[0]!.at;
+    this.schedule = sorted ? rest.concat(add) : first ? add.concat(rest) : rest.concat(add).sort((x, y) => x.at - y.at);
     this.scheduleHead = 0;
   }
 
   /**
    * 予約をすべて捨てる。捨てた予約のうちノートオフは、その場で渡す(鳴っている音を止める)。
    * 楽譜が動かしていたパラメータは、パッチの値へ戻す。
+   * `keepLive` が true なら楽譜の分だけを捨てる。そうでなければ midi.send の予約も捨て、それで鳴らしたノートも離す。
    */
-  clearSchedule(): void {
+  clearSchedule(keepLive?: true): void {
+    const kept: MidiEventAt[] = [];
     for (let i = this.scheduleHead; i < this.schedule.length; i++) {
       const e = this.schedule[i]!;
-      if ("bytes" in e && ((e.bytes[0] ?? 0) & 0xf0) === 0x80) this.midi(e.bytes);
+      if (keepLive && "bytes" in e && e.live) kept.push(e);
+      else if ("bytes" in e && ((e.bytes[0] ?? 0) & 0xf0) === 0x80) this.midi(e.bytes);
     }
-    this.schedule = [];
+    if (!keepLive) {
+      for (const k of this.liveHeld) this.midi([0x80 | (k >> 7), k & 0x7f, 0]);
+      this.liveHeld.clear();
+    }
+    this.schedule = kept;
     this.scheduleHead = 0;
     this.ramps = [];
     for (const o of this.overrides.values()) {
@@ -204,6 +216,7 @@ export class EngineBackend implements AudioBackend {
   private fire(e: MidiEventAt, t: number): void {
     if ("bytes" in e) {
       this.midi(e.bytes);
+      if (e.live) trackHeld(this.liveHeld, e.bytes);
       return;
     }
     const { module: id, name, value, ramp } = e.param;

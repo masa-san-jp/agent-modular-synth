@@ -88,6 +88,16 @@ export const TOOL_TEXT_EN: Readonly<Record<string, string>> = {
   "score_play.properties.tempo_bpm": "If set, t, dur and length are in beats. Default: seconds",
   "score_play.properties.mode": "append (default): continue seamlessly after the queue, or start now if empty. replace: drop the queue and start now",
   "score_play.properties.ack_prompt": "Mark human prompts with ID <= this as followed (shows the human this score reflects them)",
+  midi_send:
+    "Send raw MIDI to the synth or a MIDI output device. For music use score_play; use this for CC, pitch bend and instant reactions. Every note-on needs a note-off (same call, later t). score_stop ends hanging notes.",
+  "midi_send.properties.messages": "MIDI messages",
+  "midi_send.properties.messages.items.properties.bytes":
+    "Decimal bytes, c = channel - 1. Note on [144+c, note, vel], off [128+c, note, 0], CC [176+c, num, value], pitch bend [224+c, low7, high7]. No SysEx",
+  "midi_send.properties.messages.items.properties.t": "Seconds from now. Default 0",
+  "midi_send.properties.to": "synth (default), or an output id/name from midi_read",
+  midi_read: "Read MIDI the human played, and the MIDI devices. Read-only. Use it to listen and respond.",
+  "midi_read.properties.since": "Only messages after this number (next_since of the last response). Default: the newest",
+  "midi_read.properties.limit": "Default 200",
   score_stop: "Drop all queued scores and stop the sound.",
   score_get_status: "Read playback state and prompts from the human. Read-only.",
   performance_list: "List saved performances (records of played scores). Read-only.",
@@ -148,6 +158,7 @@ export const ERROR_TEXT_EN: Readonly<Record<string, string>> = {
   level_limit_exceeded: "The level exceeds the agent's limit (details.max_db).",
   not_a_meter: "That module is not a MOD-IO-003 meter.",
   audio_start_failed: "Audio could not be started.",
+  midi_output_not_found: "No such MIDI output (see details.outputs). The human must connect MIDI on the synth page first.",
   // アダプタ自身の失敗(src/mcp/adapter.ts)
   adapter_no_token: "No agent token. The synth server may not be running (start it with npm run dev).",
   adapter_server_unreachable: "Cannot reach the synth server. It is unknown whether the request was applied if it was sent.",

@@ -111,7 +111,7 @@ export class WorkletCore {
           be.scheduleMidi(msg.events);
           break;
         case "clear_schedule":
-          be.clearSchedule();
+          be.clearSchedule(msg.keepLive);
           break;
       }
     } catch (e) {

@@ -14,12 +14,15 @@ const load = (rel) => import(pathToFileURL(path.join(root, "dist", "src", rel)).
 const FAKE_MIDI = `
 (() => {
   const inputs = new Map();
-  const access = { inputs: { forEach: (fn) => inputs.forEach((v) => fn(v)) }, onstatechange: null };
+  const outputs = new Map();
+  const access = { outputs: { forEach: (fn) => outputs.forEach((v) => fn(v)) }, inputs: { forEach: (fn) => inputs.forEach((v) => fn(v)) }, onstatechange: null };
   window.__fakeMidi = {
     mode: "ok", // "ok" | "deny"
     asked: 0,
     sysex: null,
     add(id, name) { inputs.set(id, { id, name, state: "connected", onmidimessage: null }); access.onstatechange && access.onstatechange(); },
+    sent: [], // 出力機器へ送られたもの(渡された時刻は、最初のものからのミリ秒に直して使う)
+    addOutput(id, name) { outputs.set(id, { id, name, state: "connected", send: (data, at) => window.__fakeMidi.sent.push({ id, data: Array.from(data), at, now: performance.now() }) }); access.onstatechange && access.onstatechange(); },
     unplug(id) { const i = inputs.get(id); i.state = "disconnected"; access.onstatechange && access.onstatechange(); },
     send(id, bytes) { const i = inputs.get(id); if (i.onmidimessage) { i.onmidimessage({ data: new Uint8Array(bytes) }); return true; } return false; },
   };
@@ -152,6 +155,57 @@ async function main() {
     await fake("send('k1', [])");
     assert.equal(await a.synth("midiMessages"), n0);
     ok("演奏ではリビジョンが変わらない。3バイトを超えるメッセージは渡さない");
+
+    // ---- 3b) 人の演奏を、エージェントが読む(midi.read) ----
+    const heard = (await agentOk("midi.read")).result;
+    assert.deepEqual(heard.inputs, ["Fake Keys"]);
+    assert.deepEqual(heard.messages.slice(-2).map((m) => [m.source, m.device, m.bytes]), [["device", "Fake Keys", [0x90, 64, 90]], ["device", "Fake Keys", [0x80, 64, 0]]]);
+    await a.page.locator('#keys button[data-note="67"]').dispatchEvent("pointerdown");
+    await a.page.locator('#keys button[data-note="67"]').dispatchEvent("pointerup");
+    await a.page.locator('#keys button[data-note="67"]').dispatchEvent("pointerleave");
+    const keys = (await agentOk("midi.read", { since: heard.next_since })).result;
+    assert.deepEqual(keys.messages.map((m) => [m.source, m.device, m.bytes]), [["keyboard", null, [0x90, 67, 100]], ["keyboard", null, [0x80, 67, 0]]]);
+    ok("画面鍵盤と機器で弾いた MIDI を、エージェントが midi.read で弾いた順に読める");
+
+    // ---- 3c) エージェントが MIDI を送る(midi.send → シンセ) ----
+    await a.waitFor(async () => (await a.synth("status")).peak === 0, "静か");
+    await agentOk("midi.send", { messages: [{ bytes: [0x90, 72, 100] }] });
+    await a.waitFor(async () => (await a.synth("status")).peak > 0.01, "midi.send で鳴る");
+    await a.waitFor(async () => (await agentOk("meter.read", { module_id: "mt", fields: ["level"] })).result.values.level === 1, "ノート72で PITCH は 1 V");
+    await agentOk("score.stop"); // ノートオフを送っていなくても止まる
+    await a.waitFor(async () => (await a.synth("status")).peak === 0, "score.stop で止まる");
+    await agentOk("midi.send", { messages: [{ bytes: [0x90, 60, 100] }, { bytes: [0x80, 60, 0], t: 0.3 }] });
+    await a.waitFor(async () => (await a.synth("status")).peak > 0.01, "時刻つきで鳴る");
+    await a.waitFor(async () => (await a.synth("status")).peak === 0, "時刻つきのノートオフで止まる");
+    ok("エージェントの midi.send で鳴り、ノートオフ・score.stop で止まる");
+
+    // ---- 3d) 出力機器へ送る ----
+    await fake('addOutput("o1", "Fake Synth")');
+    assert.deepEqual((await agentOk("midi.read")).result.outputs, [{ id: "o1", name: "Fake Synth" }]);
+    const sent = await agentOk("midi.send", { to: "Fake Synth", messages: [{ bytes: [0x90, 60, 100] }, { bytes: [0xb0, 1, 64], t: 0.25 }, { bytes: [0x80, 60, 0], t: 0.5 }] });
+    assert.equal(sent.result.to, "o1");
+    await a.waitFor(async () => (await fake("sent.length")) === 3, "3 通届く");
+    const got = await fake("sent");
+    assert.deepEqual(got.map((m) => m.data), [[0x90, 60, 100], [0xb0, 1, 64], [0x80, 60, 0]]);
+    assert.ok(Math.abs(got[1].at - got[0].at - 250) < 0.01 && Math.abs(got[2].at - got[0].at - 500) < 0.01, "間隔のとおりの時刻がつく");
+    assert.ok(got.every((m) => m.at >= m.now), "時刻より前に渡す");
+    assert.equal((await a.synth("status")).peak, 0, "機器宛ては、シンセでは鳴らない");
+    // 緊急停止で、予約を捨てて、鳴っているノートを止める
+    await fake("sent.splice(0)");
+    await agentOk("midi.send", { to: "o1", messages: [{ bytes: [0x91, 40, 100] }, { bytes: [0x91, 41, 100], t: 1 }] });
+    await a.waitFor(async () => (await fake("sent.length")) === 1, "1 通目");
+    await agentOk("engine.panic");
+    await a.page.waitForTimeout(1300);
+    assert.deepEqual((await fake("sent")).map((m) => m.data), [[0x91, 40, 100], [0x81, 40, 0]]);
+    const refused = await (await fetch(`${base}/api/command`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${app.agentToken}` },
+      body: JSON.stringify({ v: 1, request_id: "midi-p", command: "midi.send", args: { to: "o1", messages: [{ bytes: [0x90, 60, 100] }] } }),
+    })).json();
+    assert.equal(refused.error.id, "ERR-301", "緊急停止中は、機器へも送れない");
+    await a.page.click("#release");
+    await a.waitFor(async () => (await agentOk("engine.get_status")).result.panic === false, "解除");
+    ok("出力機器へ指定の間隔で送れる。緊急停止で予約を捨て、鳴っているノートを止める。緊急停止中は送れない");
 
     // ---- 4) 抜き差し ----
     await fake('add("k2", "Second Pad")');

@@ -89,13 +89,13 @@ npm run dev
 ```
 `batch` の `ops` の中の `command` は、ツール名ではなく `.` 区切りのコマンド名で書く。
 
-### ツール(30個)
+### ツール(32個)
 ツール名は、共通コマンド名の `.` を `_` に置き換えたもの。各ツールの入力は、そのコマンドの引数に、任意の `expected_revision` と `idempotency_key` を加えたもの。
 
 | 分類 | ツール |
 |---|---|
-| 読出しのみ | `module_list_types`、`module_get`、`patch_get`、`patch_list`、`patch_read`、`meter_read`、`engine_get_status`、`score_get_status`、`performance_list`、`performance_read` |
-| 演奏 | `score_play`(楽譜を送る)、`score_stop`(止める)、`performance_set_plan`(演奏の長さの予定)、`performance_replay`(保存した演奏を再演奏する。パッチを置き換える) |
+| 読出しのみ | `module_list_types`、`module_get`、`patch_get`、`patch_list`、`patch_read`、`meter_read`、`engine_get_status`、`score_get_status`、`performance_list`、`performance_read`、`midi_read`(人が弾いた MIDI) |
+| 演奏 | `score_play`(楽譜を送る)、`score_stop`(止める)、`performance_set_plan`(演奏の長さの予定)、`performance_replay`(保存した演奏を再演奏する。パッチを置き換える)、`midi_send`(MIDI メッセージを送る) |
 | パッチを変える(`history_undo` で取り消せる) | `module_add`、`module_remove`、`module_move`、`cable_connect`、`cable_disconnect`、`param_set`、`batch`、`patch_new`、`patch_load`、`patch_set_meta` |
 | 取り消し・やり直し | `history_undo`、`history_redo` |
 | パッチ以外を変える(取り消し不可) | `patch_save`、`engine_panic`、`output_set_level`、`performance_render`(音声ファイルを作る) |
@@ -104,6 +104,19 @@ npm run dev
 - 結果は、共通コマンドの応答(操作契約 §3.2)そのままの JSON(テキスト1つ)。`ok`、`revision`、`audio_state`、`result`、`warnings` などが入る。
 - 失敗(`ok: false`)は、ツールの**エラー結果**として返る。`error.id`(`ERR-…`)、`error.code`、`error.message`、`error.details` がそのまま入っている。失敗した要求は状態を変えない。
 - `error.id` が `null` で `error.code` が `adapter_…` のものは、サーバーまで届かなかった等の、アダプタ自身が作った失敗(下の「困ったとき」)。
+
+### MIDI のレベルで操作する
+曲を演奏するなら楽譜(次の節)、CC・ピッチベンド・その場での反応・外の機器の操作なら `midi_send` を使う(操作契約 §6.4)。
+
+- **弾く**: `midi_send` に MIDI のバイト列を渡す。ノートオンには必ずノートオフを付ける。`t`(今から何秒後か)をずらして、1 回で両方送れる。
+  ```json
+  { "messages": [ { "bytes": [144, 60, 100] }, { "bytes": [176, 1, 90], "t": 0.2 }, { "bytes": [128, 60, 0], "t": 0.5 } ] }
+  ```
+- **聞く**: `midi_read` で、人が画面鍵盤と MIDI 機器で弾いた内容を読む。次は `next_since` を `since` に渡すと、続きだけが返る。
+- **外の機器を鳴らす**: 人が画面の `MIDI` を押して接続を許可すると、`midi_read` の `outputs` に出力機器が出る。その `id` か名前を `midi_send` の `to` に渡す。**外の機器の音量には、このアプリの上限とリミッターは効かない。**
+- 鳴り続けたら `score_stop`(`midi_send` で鳴らした音も止まる)。
+
+コマンド行からも同じことができる: [cli.md](cli.md)。
 
 ### 演奏のしかた(楽譜を書いて送る)
 **このシンセは器で、楽譜を考える機能は持たない。** 楽譜を書くのは、つないだエージェント(Claude Code、Codex など)。シンセは、届いた楽譜をそのとおりに鳴らし、人が書いた指示を預かって渡すだけ。
