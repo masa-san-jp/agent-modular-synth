@@ -135,7 +135,7 @@ async function main() {
     await a.waitFor(async () => (await agentOk("meter.read", { module_id: "mt", fields: ["level"] })).result.values.level === 1, "ノート72で PITCH は 1 V");
     await fake("send('k1', [0x80, 72, 0])");
     await fake("send('k1', [0x80, 60, 0])");
-    await a.waitFor(async () => (await a.synth("status")).peak === 0, "ノートオフで音が止まる");
+    await a.waitFor(async () => (await a.synth("status"))?.peak === 0, "ノートオフで音が止まる");
     const before = await a.synth("revision");
     assert.equal(await a.synth("revision"), before);
     ok("MIDI 機器のノートオンで鳴り、ノートオフで止まる。ノート60で PITCH は 0 V、72 で 1 V。開始前のノートは鳴らない", `peak=${loud.peak.toFixed(4)}`);
@@ -165,15 +165,15 @@ async function main() {
     ok("画面鍵盤と機器で弾いた MIDI を、エージェントが midi.read で弾いた順に読める");
 
     // ---- 3c) エージェントが MIDI を送る(midi.send → シンセ) ----
-    await a.waitFor(async () => (await a.synth("status")).peak === 0, "静か");
+    await a.waitFor(async () => (await a.synth("status"))?.peak === 0, "静か");
     await agentOk("midi.send", { messages: [{ bytes: [0x90, 72, 100] }] });
-    await a.waitFor(async () => (await a.synth("status")).peak > 0.01, "midi.send で鳴る");
+    await a.waitFor(async () => (await a.synth("status"))?.peak > 0.01, "midi.send で鳴る");
     await a.waitFor(async () => (await agentOk("meter.read", { module_id: "mt", fields: ["level"] })).result.values.level === 1, "ノート72で PITCH は 1 V");
     await agentOk("score.stop"); // ノートオフを送っていなくても止まる
-    await a.waitFor(async () => (await a.synth("status")).peak === 0, "score.stop で止まる");
+    await a.waitFor(async () => (await a.synth("status"))?.peak === 0, "score.stop で止まる");
     await agentOk("midi.send", { messages: [{ bytes: [0x90, 60, 100] }, { bytes: [0x80, 60, 0], t: 0.3 }] });
-    await a.waitFor(async () => (await a.synth("status")).peak > 0.01, "時刻つきで鳴る");
-    await a.waitFor(async () => (await a.synth("status")).peak === 0, "時刻つきのノートオフで止まる");
+    await a.waitFor(async () => (await a.synth("status"))?.peak > 0.01, "時刻つきで鳴る");
+    await a.waitFor(async () => (await a.synth("status"))?.peak === 0, "時刻つきのノートオフで止まる");
     ok("エージェントの midi.send で鳴り、ノートオフ・score.stop で止まる");
 
     // ---- 3d) シンセが出しているものを、エージェントが読む(output.read) ----
@@ -192,7 +192,7 @@ async function main() {
       return o.messages.filter((m) => m.bytes[0] === 0x90).length === o.messages.length / 2 && o.messages.some((m) => m.bytes[1] === 67) ? o : null;
     }, "鍵盤の音符も載り、すべて閉じる");
     assert.ok(all.messages.every((m) => m.t <= all.now));
-    await a.waitFor(async () => (await a.synth("status")).peak === 0, "静か");
+    await a.waitFor(async () => (await a.synth("status"))?.peak === 0, "静か");
     ok("楽譜と鍵盤が鳴らした音符と、最終出力の音量を、エージェントが output.read で読める", `peak=${live.audio.peak[0].toFixed(4)}`);
 
     // ---- 4) 抜き差し ----
@@ -200,7 +200,7 @@ async function main() {
     await a.waitFor(async () => (await a.synth("midiState")).inputs.length === 2, "2台目");
     assert.match(await a.page.textContent("#midi-state"), /Fake Keys, Second Pad/);
     await fake("send('k2', [0x90, 67, 100])");
-    await a.waitFor(async () => (await a.synth("status")).peak > 0.01, "2台目で鳴る");
+    await a.waitFor(async () => (await a.synth("status"))?.peak > 0.01, "2台目で鳴る");
     await fake("send('k2', [0x80, 67, 0])");
     await fake('unplug("k1")');
     await a.waitFor(async () => (await a.synth("midiState")).inputs.length === 1, "1台目を抜く");
@@ -238,7 +238,7 @@ async function main() {
     await c.page.click("#start");
     await c.waitFor(async () => (await c.synth("audioState")) === "running", "音声の開始");
     await c.page.locator('#keys button[data-note="64"]').dispatchEvent("pointerdown");
-    await c.waitFor(async () => (await c.synth("status")).peak > 0.01, "画面鍵盤で鳴る");
+    await c.waitFor(async () => (await c.synth("status"))?.peak > 0.01, "画面鍵盤で鳴る");
     ok("Web MIDI に対応しないブラウザでは、MIDI を無効にしてその旨を表示する(midi.available は偽)。画面鍵盤は使える");
     await c.context.close();
 
