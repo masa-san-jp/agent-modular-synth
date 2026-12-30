@@ -271,7 +271,7 @@ export const ARGS: Readonly<Record<string, ArgSpec>> = {
           type: "object",
           properties: {
             command: str("コマンド名(ツール名ではなく、`.` 区切りの名前)", { enum: [...BATCHABLE] }),
-            args: { type: "object", description: "そのコマンドの引数(expected_revision と idempotency_key はここには書けない)" },
+            args: { type: "object", description: "そのコマンドの引数。例: module.add は {\"type\":\"MOD-OSC-001\",\"id\":\"v1\"}、cable.connect は {\"from\":{\"module\":\"v1\",\"port\":\"saw\"},\"to\":{\"module\":\"out\",\"port\":\"IN_L\"}}(expected_revision と idempotency_key はここには書けない)" },
           },
           required: ["command"],
           additionalProperties: false,

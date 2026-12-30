@@ -66,13 +66,13 @@ async function main() {
   if (process.getuid?.() === 0) args.push("--no-sandbox"); // root では、これがないと起動しない(コンテナ)
   browser = spawn(exe, [...args, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
   browser.on("error", (e) => void end(1, `ブラウザを起動できない: ${e.message}`));
-  browser.on("exit", () => void end(1, "ブラウザが終了した"));
+  let log = "";
+  browser.on("close", () => void end(1, `ブラウザが終了した\n${log.slice(-1500)}`));
   const debug = await new Promise((ok, ng) => {
-    let text = "";
-    setTimeout(() => ng(new Error(`ブラウザの応答がない\n${text}`)), 20000).unref();
+    setTimeout(() => ng(new Error(`ブラウザの応答がない\n${log.slice(-1500)}`)), 20000).unref();
     browser.stderr.on("data", (d) => {
-      if (text.length < 10000) text += d;
-      const m = /DevTools listening on ws:\/\/([^/]+)\//.exec(text);
+      log = (log + d).slice(-10000);
+      const m = /DevTools listening on ws:\/\/([^/]+)\//.exec(log);
       if (m) ok(`http://${m[1]}`);
     });
   });

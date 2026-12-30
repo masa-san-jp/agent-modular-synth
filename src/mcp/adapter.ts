@@ -109,7 +109,7 @@ export async function sendCommand(config: AdapterConfig, request: Obj): Promise<
         request,
         "adapter_no_token",
         read.reason === "missing"
-          ? `エージェント用トークンがない。ローカルサーバーが起動していない可能性がある(npm run dev で起動する)。トークンは環境変数 SYNTH_AGENT_TOKEN、またはサーバーが起動時に書くファイル ${config.tokenFile} から読む`
+          ? `エージェント用トークンがない。ローカルサーバーが起動していない可能性がある(npm run dev で起動する。人がいない環境では npm run try)。トークンは環境変数 SYNTH_AGENT_TOKEN、またはサーバーが起動時に書くファイル ${config.tokenFile} から読む`
           : read.reason === "insecure"
             ? `トークンのファイル ${config.tokenFile} は、所有者以外が読み書きできる権限になっている、または所有者が違うため使わない(権限を 600 にする。通常はローカルサーバーが 600 で書く)`
             : `トークンのファイル ${config.tokenFile} を読めない、または内容がトークンの形でない`,
