@@ -27,7 +27,7 @@ export interface CommandRow {
   undoNote?: string;
 }
 
-/** 契約 §6 の表(CMD-01〜36)。「人のみ」の4件は載せるが、ツールにはしない(COMMANDS の humanOnly で除く)。 */
+/** 契約 §6 の表(CMD-01〜37)。「人のみ」の4件は載せるが、ツールにはしない(COMMANDS の humanOnly で除く)。 */
 export const TABLE: readonly CommandRow[] = [
   { id: "CMD-01", command: "module.list_types", summary: "モジュール種別の定義を列挙", changes: false, undo: "na" },
   { id: "CMD-02", command: "module.add", summary: "モジュールを追加", changes: true, undo: "yes" },
@@ -63,8 +63,9 @@ export const TABLE: readonly CommandRow[] = [
   { id: "CMD-32", command: "performance.replay", summary: "保存された演奏データを再演奏する(パッチを置き換える)", changes: true, undo: "yes" },
   { id: "CMD-33", command: "performance.set_plan", summary: "演奏の長さの予定を決める(決めなければ、止めるまで続く)", changes: false, undo: "no" },
   { id: "CMD-34", command: "performance.render", summary: "保存された演奏データを、演奏せずに音声ファイル(WAV)へ書き出す", changes: false, undo: "no" },
-  { id: "CMD-35", command: "midi.send", summary: "MIDI メッセージを、シンセ(または接続済みの MIDI 出力機器)へ送る", changes: false, undo: "no" },
-  { id: "CMD-36", command: "midi.read", summary: "画面鍵盤と MIDI 機器から届いた MIDI メッセージと、機器の一覧を読む", changes: false, undo: "na" },
+  { id: "CMD-35", command: "midi.send", summary: "MIDI メッセージをシンセへ送る", changes: false, undo: "no" },
+  { id: "CMD-36", command: "midi.read", summary: "画面鍵盤と MIDI 機器から届いた MIDI メッセージ(人の演奏)を読む", changes: false, undo: "na" },
+  { id: "CMD-37", command: "output.read", summary: "シンセが出しているもの(鳴らした音符を MIDI の形で、最終出力の音量と帯域)を読む", changes: false, undo: "na" },
 ];
 
 // ---- 引数(契約 §6 の各コマンドの引数表。値の検査はコマンド処理が行う。ここは形を伝えるだけ) ----
@@ -198,18 +199,25 @@ export const ARGS: Readonly<Record<string, ArgSpec>> = {
           additionalProperties: false,
         },
       },
-      to: str("送り先。synth(既定)= このシンセ。ほかは、MIDI 出力機器の id または名前(midi_read の outputs)"),
     },
     required: ["messages"],
     note:
-      "曲の演奏には score_play を使う(拍で書け、切れ目なく続き、演奏データに残る)。これは、CC・ピッチベンド・その場での反応・外の機器の操作に使う。ノートオンには必ずノートオフを送る(1 回の呼び出しで、t をずらして両方書ける)。鳴り続けたら score_stop。シンセが使うのはノート・CC・ピッチベンド・クロックだけ。人が音声を開始している必要がある。",
+      "曲の演奏には score_play を使う(拍で書け、切れ目なく続き、演奏データに残る)。これは、CC・ピッチベンド・その場での反応に使う。ノートオンには必ずノートオフを送る(1 回の呼び出しで、t をずらして両方書ける)。鳴り続けたら score_stop。シンセが使うのはノート・CC・ピッチベンド・クロックだけ。人が音声を開始している必要がある。",
   },
   "midi.read": {
     properties: {
       since: { type: "integer", minimum: 0, description: "この番号より後のメッセージを、古いものから返す(前の応答の next_since を渡す)。省略時は、いちばん新しい limit 件" },
       limit: { type: "integer", minimum: 1, maximum: MIDI_LIMITS.log, description: "返す数の上限。既定 200" },
     },
-    note: "人の演奏を聞いて応えるのに使う。載るのは人の演奏だけ(エージェントが送った MIDI と楽譜の音符は載らない)。time は届いた時刻(Unix 時刻のミリ秒)。",
+    note: "人の演奏を聞いて応えるのに使う。載るのは人の演奏だけ(エージェントが送った MIDI と楽譜の音符は載らない。シンセが鳴らした音符は output_read)。time は届いた時刻(Unix 時刻のミリ秒)。",
+  },
+  "output.read": {
+    properties: {
+      since: { type: "integer", minimum: 0, description: "この番号より後の音符を、古いものから返す(前の応答の next_since を渡す)。省略時は、いちばん新しい limit 件" },
+      limit: { type: "integer", minimum: 1, maximum: MIDI_LIMITS.log, description: "返す数の上限。既定 200" },
+    },
+    note:
+      "自分の演奏が実際にどう鳴ったかを確かめる、人やシーケンサの演奏に合わせる、のに使う。メーターのモジュールは要らない。messages の bytes はノートオン [144+声, ノート番号, 強さ] かノートオフ [128+声, ノート番号, 0]、module は鳴らしたモジュール(MIDI-CV かシーケンサ)、t は音声側の時刻(秒)で now と同じ時計。audio は最終出力の直近 0.3 秒の peak・rms([左, 右]。1.0 がフルスケール)と low・mid・high(200 Hz と 2 kHz で分けた実効値)。音声が動作中でなければ null。",
   },
   "score.stop": { properties: {} },
   "score.get_status": { properties: {} },

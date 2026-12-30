@@ -44,7 +44,6 @@ export const ERRORS = {
   "ERR-302": "level_limit_exceeded",
   "ERR-303": "not_a_meter",
   "ERR-304": "audio_start_failed",
-  "ERR-305": "midi_output_not_found",
 } as const;
 
 export type ErrorId = keyof typeof ERRORS;

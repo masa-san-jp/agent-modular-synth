@@ -239,12 +239,7 @@ const session = new Session({
   backend,
   sessionId: `tab-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e9).toString(36)}`,
   ...(restored ? { patch: restored.patch, revision: restored.revision } : {}),
-  midi: {
-    inputs: () => midi.inputs(),
-    outputs: () => midi.outputs(),
-    send: (output, events) => midi.send(output, events),
-    stop: () => midi.stop(),
-  },
+  midiInputs: () => (midi.current.kind === "ready" ? [...midi.current.inputs] : []),
 });
 /** 起動時のリビジョン(自動保存から復元した値、または 0)。 */
 const initialRevision = session.revision;
@@ -390,7 +385,6 @@ window.setInterval(() => {
 }, PERF_RETRY_MS);
 
 window.addEventListener("pagehide", () => {
-  midi.stop(); // 外の機器の音を鳴らしたままにしない
   flushAutosave();
   // 記録中の演奏データを閉じて保存する(演奏し終えて続きを待っている間に閉じても、終わりの印が残るように。DEC-024)
   if (tabRole === "owner") {

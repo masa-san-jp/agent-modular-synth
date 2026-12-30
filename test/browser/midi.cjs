@@ -14,15 +14,12 @@ const load = (rel) => import(pathToFileURL(path.join(root, "dist", "src", rel)).
 const FAKE_MIDI = `
 (() => {
   const inputs = new Map();
-  const outputs = new Map();
-  const access = { outputs: { forEach: (fn) => outputs.forEach((v) => fn(v)) }, inputs: { forEach: (fn) => inputs.forEach((v) => fn(v)) }, onstatechange: null };
+  const access = { inputs: { forEach: (fn) => inputs.forEach((v) => fn(v)) }, onstatechange: null };
   window.__fakeMidi = {
     mode: "ok", // "ok" | "deny"
     asked: 0,
     sysex: null,
     add(id, name) { inputs.set(id, { id, name, state: "connected", onmidimessage: null }); access.onstatechange && access.onstatechange(); },
-    sent: [], // 出力機器へ送られたもの(渡された時刻は、最初のものからのミリ秒に直して使う)
-    addOutput(id, name) { outputs.set(id, { id, name, state: "connected", send: (data, at) => window.__fakeMidi.sent.push({ id, data: Array.from(data), at, now: performance.now() }) }); access.onstatechange && access.onstatechange(); },
     unplug(id) { const i = inputs.get(id); i.state = "disconnected"; access.onstatechange && access.onstatechange(); },
     send(id, bytes) { const i = inputs.get(id); if (i.onmidimessage) { i.onmidimessage({ data: new Uint8Array(bytes) }); return true; } return false; },
   };
@@ -179,33 +176,24 @@ async function main() {
     await a.waitFor(async () => (await a.synth("status")).peak === 0, "時刻つきのノートオフで止まる");
     ok("エージェントの midi.send で鳴り、ノートオフ・score.stop で止まる");
 
-    // ---- 3d) 出力機器へ送る ----
-    await fake('addOutput("o1", "Fake Synth")');
-    assert.deepEqual((await agentOk("midi.read")).result.outputs, [{ id: "o1", name: "Fake Synth" }]);
-    const sent = await agentOk("midi.send", { to: "Fake Synth", messages: [{ bytes: [0x90, 60, 100] }, { bytes: [0xb0, 1, 64], t: 0.25 }, { bytes: [0x80, 60, 0], t: 0.5 }] });
-    assert.equal(sent.result.to, "o1");
-    await a.waitFor(async () => (await fake("sent.length")) === 3, "3 通届く");
-    const got = await fake("sent");
-    assert.deepEqual(got.map((m) => m.data), [[0x90, 60, 100], [0xb0, 1, 64], [0x80, 60, 0]]);
-    assert.ok(Math.abs(got[1].at - got[0].at - 250) < 0.01 && Math.abs(got[2].at - got[0].at - 500) < 0.01, "間隔のとおりの時刻がつく");
-    assert.ok(got.every((m) => m.at >= m.now), "時刻より前に渡す");
-    assert.equal((await a.synth("status")).peak, 0, "機器宛ては、シンセでは鳴らない");
-    // 緊急停止で、予約を捨てて、鳴っているノートを止める
-    await fake("sent.splice(0)");
-    await agentOk("midi.send", { to: "o1", messages: [{ bytes: [0x91, 40, 100] }, { bytes: [0x91, 41, 100], t: 1 }] });
-    await a.waitFor(async () => (await fake("sent.length")) === 1, "1 通目");
-    await agentOk("engine.panic");
-    await a.page.waitForTimeout(1300);
-    assert.deepEqual((await fake("sent")).map((m) => m.data), [[0x91, 40, 100], [0x81, 40, 0]]);
-    const refused = await (await fetch(`${base}/api/command`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${app.agentToken}` },
-      body: JSON.stringify({ v: 1, request_id: "midi-p", command: "midi.send", args: { to: "o1", messages: [{ bytes: [0x90, 60, 100] }] } }),
-    })).json();
-    assert.equal(refused.error.id, "ERR-301", "緊急停止中は、機器へも送れない");
-    await a.page.click("#release");
-    await a.waitFor(async () => (await agentOk("engine.get_status")).result.panic === false, "解除");
-    ok("出力機器へ指定の間隔で送れる。緊急停止で予約を捨て、鳴っているノートを止める。緊急停止中は送れない");
+    // ---- 3d) シンセが出しているものを、エージェントが読む(output.read) ----
+    const start = (await agentOk("output.read")).result.next_since;
+    await agentOk("score.play", { notes: [{ t: 0, dur: 0.8, note: 62, vel: 90 }] });
+    const live = await a.waitFor(async () => {
+      const o = (await agentOk("output.read", { since: start })).result;
+      return o.messages.length === 1 && o.audio && o.audio.peak[0] > 0.01 ? o : null;
+    }, "楽譜の音符と、最終出力の音量");
+    assert.deepEqual([live.messages[0].module, live.messages[0].bytes], ["midi", [0x90, 62, 90]]);
+    await a.page.locator('#keys button[data-note="67"]').dispatchEvent("pointerdown");
+    await a.page.waitForTimeout(100); // 同じ処理ブロックの中で押して離すと、1 サンプルも鳴らない(載らないのが正しい)
+    await a.page.locator('#keys button[data-note="67"]').dispatchEvent("pointerup");
+    const all = await a.waitFor(async () => {
+      const o = (await agentOk("output.read", { since: start })).result;
+      return o.messages.filter((m) => m.bytes[0] === 0x90).length === o.messages.length / 2 && o.messages.some((m) => m.bytes[1] === 67) ? o : null;
+    }, "鍵盤の音符も載り、すべて閉じる");
+    assert.ok(all.messages.every((m) => m.t <= all.now));
+    await a.waitFor(async () => (await a.synth("status")).peak === 0, "静か");
+    ok("楽譜と鍵盤が鳴らした音符と、最終出力の音量を、エージェントが output.read で読める", `peak=${live.audio.peak[0].toFixed(4)}`);
 
     // ---- 4) 抜き差し ----
     await fake('add("k2", "Second Pad")');

@@ -1,11 +1,12 @@
-// エージェントの MIDI 入出力(midi.send / midi.read)。operation-contract §6.4(CMD-35・36)、verification-plan VER-A-012a〜d。
+// エージェントの MIDI 入出力(midi.send / midi.read / output.read)。operation-contract §6.4(CMD-35〜37)、verification-plan VER-A-012a〜e。
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ToWorklet } from "../src/audio/messages.js";
+import type { FromWorklet, ToWorklet } from "../src/audio/messages.js";
 import { WorkletBackend } from "../src/audio/worklet-backend.js";
+import { WorkletCore } from "../src/audio/worklet-core.js";
 import { EngineBackend } from "../src/control/backend.js";
 import { buildCatalog } from "../src/control/catalog.js";
-import { MIDI_LIMITS, MidiPorts } from "../src/control/midi-io.js";
+import { MIDI_LIMITS } from "../src/control/midi-io.js";
 import { Session } from "../src/control/session.js";
 import type { ActorKind, FailureResponse, SuccessResponse } from "../src/control/types.js";
 import { REGISTRY } from "../src/modules/registry.js";
@@ -16,9 +17,9 @@ const CATALOG = buildCatalog(REGISTRY);
 type Args = Record<string, unknown>;
 let n = 0;
 
-function rig(opts: { start?: boolean; midi?: boolean; ports?: MidiPorts } = {}) {
+function rig(opts: { start?: boolean; midi?: boolean } = {}) {
   const be = new EngineBackend(FS, REGISTRY);
-  const s = new Session({ catalog: CATALOG, backend: be, sessionId: "s-midi", ...(opts.ports ? { midi: opts.ports } : {}) });
+  const s = new Session({ catalog: CATALOG, backend: be, sessionId: "s-midi", midiInputs: () => ["Keys"] });
   const send = (command: string, args: Args = {}, actor: ActorKind = "agent", extra: Args = {}) => s.handle({ v: 1, request_id: `m-${++n}`, command, args, ...extra }, actor);
   const ok = (command: string, args: Args = {}, actor: ActorKind = "agent", extra: Args = {}): SuccessResponse => {
     const r = send(command, args, actor, extra);
@@ -52,7 +53,7 @@ const OFF = [0x80, 60, 0];
 test("VER-A-012a t = 0 だけの送信は、次に処理するサンプルで届く。続けて送ったノートオンとノートオフの順は入れ替わらない", () => {
   const r = rig();
   const res = r.ok("midi.send", { messages: [{ bytes: ON }] });
-  assert.deepEqual(res.result, { to: "synth", count: 1, starts_in: 0, ends_in: 0 });
+  assert.deepEqual(res.result, { count: 1, starts_in: 0, ends_in: 0 });
   assert.equal(res.revision, 1, "リビジョンは変わらない(1 は MIDI-CV の追加)");
   assert.equal(r.trace("GATE", 1)[0], 10);
   r.ok("midi.send", { messages: [{ bytes: OFF }] });
@@ -125,7 +126,7 @@ test("VER-A-012c 引数の誤りと、送れない状態は契約のエラー。
   assert.deepEqual(e([{ bytes: ON, t: -1 }]), ["ERR-123", null]);
   assert.deepEqual(e([{ bytes: ON, t: 901 }]), ["ERR-123", null]);
   assert.deepEqual(e(new Array(MIDI_LIMITS.messages + 1).fill({ bytes: ON })), ["ERR-106", "midi_messages"]);
-  assert.deepEqual(e([{ bytes: ON }], { to: "nothing" }), ["ERR-305", null]);
+  assert.deepEqual(e([{ bytes: ON }], { to: "x" }), ["ERR-003", "unknown_key"], "外の機器へは送れない");
   assert.equal(r.be.scheduled, 0);
   r.ok("midi.send", { messages: new Array(MIDI_LIMITS.queued).fill({ bytes: OFF, t: 5 }) });
   assert.deepEqual(e([{ bytes: ON, t: 1 }]), ["ERR-106", "queued_midi"]);
@@ -147,7 +148,7 @@ test("VER-A-012c 注意: MIDI-CV がない、シンセが使わない種類。�
 
 test("VER-A-012d 人の演奏を、弾いた順に続きから読める。クロックは載らない。捨てられた数が分かる", () => {
   const r = rig({ start: false });
-  assert.deepEqual(r.ok("midi.read").result, { messages: [], next_since: 0, missed: 0, inputs: [], outputs: [] });
+  assert.deepEqual(r.ok("midi.read").result, { messages: [], next_since: 0, missed: 0, inputs: ["Keys"] });
   r.s.noteMidiInput(ON, "keyboard", null, 1000);
   r.s.noteMidiInput([0xf8], "device", "Keys", 1001);
   r.s.noteMidiInput(OFF, "device", "Keys", 1002);
@@ -165,22 +166,130 @@ test("VER-A-012d 人の演奏を、弾いた順に続きから読める。クロ
   assert.equal(r.fail("midi.read", { since: 0.5 }).id, "ERR-122");
 });
 
-test("VER-A-012e 出力機器: id と名前で指せる。同じ名前が複数なら ERR-305。止めると機器の口も止まる", () => {
-  const sent: unknown[] = [];
-  let stops = 0;
-  let outputs = [{ id: "o1", name: "Synth" }];
-  const r = rig({ ports: { inputs: () => ["Keys"], outputs: () => outputs, send: (id, ev) => void sent.push([id, ev]), stop: () => void stops++ } });
-  assert.deepEqual(r.ok("midi.read").result.outputs, outputs);
-  assert.equal(r.ok("midi.send", { to: "Synth", messages: [{ bytes: [0xc0, 3] }] }).warnings.length, 0);
-  r.ok("midi.send", { to: "o1", messages: [{ bytes: ON }, { t: 0.5, bytes: OFF }] });
-  assert.deepEqual(sent, [["o1", [{ delayMs: 0, bytes: [0xc0, 3] }]], ["o1", [{ delayMs: 100, bytes: ON }, { delayMs: 600, bytes: OFF }]]]);
-  assert.equal(r.be.scheduled, 0, "シンセへは行かない");
-  outputs = [...outputs, { id: "o2", name: "Synth" }];
-  assert.deepEqual(r.fail("midi.send", { to: "Synth", messages: [{ bytes: ON }] }).details.outputs, outputs);
-  assert.equal(stops, 0);
-  r.ok("score.stop");
-  r.ok("engine.panic");
-  assert.equal(stops, 2);
+type Out = { seq: number; t: number; module: string; bytes: number[]; cents: number };
+const outNotes = (r: ReturnType<typeof rig>, args: Args = {}): Out[] => r.ok("output.read", args).result.messages as Out[];
+/** MIDI-CV のゲートをどこかへつなぐ(つながっていないものは、鳴らしていないので載らない)。 */
+function wired(params: Args = {}) {
+  const r = rig({ midi: false });
+  r.ok("batch", { ops: [
+    { command: "module.add", args: { id: "midi", type: "MOD-IO-002", params } },
+    { command: "module.add", args: { id: "env", type: "MOD-ENV-001" } },
+    { command: "cable.connect", args: { from: { module: "midi", port: "GATE" }, to: { module: "env", port: "gate" } } },
+  ] });
+  r.be.observe();
+  return r;
+}
+
+test("VER-A-012e 楽譜・midi.send・鍵盤が鳴らした音符が、鳴ったサンプルの時刻で output.read に載る", () => {
+  const r = wired();
+  r.ok("score.play", { notes: [{ t: 0, dur: 0.1, note: 60, vel: 90 }, { t: 0.1, dur: 0.1, note: 60 }] });
+  r.trace("GATE", 15000);
+  r.ok("midi.send", { messages: [{ bytes: [0x92, 64, 1] }] });
+  r.trace("GATE", 1);
+  r.be.midi([0x90, 67, 127]); // 人の鍵盤(単音なので、64 から 67 へ移る)
+  r.trace("GATE", 1);
+  r.be.midi([0x80, 67, 0]); // 64 へ戻る
+  r.trace("GATE", 1);
+  const sec = (n: number) => n / FS;
+  assert.deepEqual(outNotes(r).map((m) => [m.t, m.module, m.bytes]), [
+    [sec(4800), "midi", [0x90, 60, 90]],
+    [sec(9600), "midi", [0x80, 60, 0]], // 同じ高さの続き: 離して弾き直す
+    [sec(9600), "midi", [0x90, 60, 100]],
+    [sec(14400), "midi", [0x80, 60, 0]],
+    [sec(15000), "midi", [0x90, 64, 1]],
+    [sec(15001), "midi", [0x80, 64, 0]],
+    [sec(15001), "midi", [0x90, 67, 127]],
+    [sec(15002), "midi", [0x80, 67, 0]],
+    [sec(15002), "midi", [0x90, 64, 1]],
+  ]);
+  const next = r.ok("output.read", { since: 7 }).result;
+  assert.deepEqual([(next.messages as Out[]).map((m) => m.seq), next.next_since, next.missed], [[8, 9], 9, 0]);
+});
+
+test("VER-A-012e 和音は声ごとに分かれ、移調した後の高さが載る。止めると、鳴っている音符が閉じる", () => {
+  const r = wired({ voices: 3, transpose: 12 });
+  r.ok("midi.send", { messages: [{ bytes: [0x90, 60, 100] }, { bytes: [0x90, 64, 100] }] });
+  r.trace("GATE", 10);
+  assert.deepEqual(outNotes(r).map((m) => m.bytes), [[0x90, 72, 100], [0x91, 76, 100]]);
+  r.be.stop();
+  assert.deepEqual(outNotes(r, { since: 2 }).map((m) => m.bytes), [[0x80, 72, 0], [0x81, 76, 0]]);
+  assert.equal(r.ok("output.read").result.audio, null, "止まっている間は、音の値はない");
+});
+
+test("VER-A-012e パッチの中のシーケンサが鳴らした音符も載る(グライド中でもステップの高さ)。ゲートがつながっていなければ載らない", () => {
+  const r = rig({ midi: false });
+  r.be.observe();
+  const out: string[] = [];
+  const L = new Float32Array(4800);
+  r.ok("batch", { ops: [
+    { command: "module.add", args: { id: "clk", type: "MOD-CLK-001", params: { bpm: 300 } } },
+    { command: "module.add", args: { id: "seq", type: "MOD-SEQ-001", params: { length: 3, "cv[2]": 1.004, "gate[3]": 0, glide: 1 } } },
+    { command: "module.add", args: { id: "env", type: "MOD-ENV-001" } },
+    { command: "cable.connect", args: { from: { module: "clk", port: "clock" }, to: { module: "seq", port: "CLOCK" } } },
+  ] });
+  for (let i = 0; i < 20; i++) r.be.processBlock(L, L);
+  assert.deepEqual(outNotes(r), []);
+  const c = r.ok("cable.connect", { from: { module: "seq", port: "GATE" }, to: { module: "env", port: "gate" } }).result as { cable: { id: string } };
+  for (let i = 0; i < 60; i++) r.be.processBlock(L, L);
+  for (const m of outNotes(r)) out.push(`${m.module} ${m.bytes.join(",")} ${m.cents}`);
+  const cycle = ["seq 144,60,100 0", "seq 128,60,0 0", "seq 144,72,100 5", "seq 128,72,0 0"];
+  const at = out.indexOf(cycle[0]!);
+  assert.ok(at >= 0 && out.length >= at + 8, out.join(" / "));
+  assert.deepEqual(out.slice(at, at + 8), [...cycle, ...cycle]);
+  assert.ok(c.cable.id);
+});
+
+test("VER-A-012e 最終出力の音量と帯域が読める。観測しても、出る音はビット同一", () => {
+  const make = (observe: boolean) => {
+    const r = rig({ midi: false });
+    if (observe) r.be.observe();
+    r.ok("batch", { ops: [
+      { command: "module.add", args: { id: "o", type: "MOD-OSC-001" } },
+      { command: "cable.connect", args: { from: { module: "o", port: "sine" }, to: { module: "out", port: "IN_L" } } },
+    ] });
+    const L = new Float32Array(FS);
+    const R = new Float32Array(FS);
+    r.be.processBlock(L, R);
+    return { r, L, R };
+  };
+  const a = make(true);
+  const b = make(false);
+  assert.ok(Buffer.from(a.L.buffer).equals(Buffer.from(b.L.buffer)) && Buffer.from(a.R.buffer).equals(Buffer.from(b.R.buffer)));
+  const audio = a.r.ok("output.read").result.audio as { peak: number[]; rms: number[]; low: number; mid: number; high: number };
+  const w = Math.round(0.3 * FS);
+  const seg = a.L.subarray(2 * w, 3 * w);
+  assert.ok(audio.peak[0]! > 0.01);
+  assert.ok(Math.abs(audio.peak[0]! - seg.reduce((x, y) => Math.max(x, Math.abs(y)), 0)) < 1e-6);
+  assert.ok(Math.abs(audio.rms[0]! - Math.sqrt(seg.reduce((x, y) => x + y * y, 0) / w)) < 1e-6);
+  assert.ok(audio.mid > 0 && audio.high < audio.mid, "正弦波(中くらいの高さ)は、高い帯域に少ない");
+});
+
+test("VER-A-012e ワークレットを通しても、同じ音符と音量が読める(状態の通知で 1 回ずつ届く)", () => {
+  const posted: FromWorklet[] = [];
+  const core = new WorkletCore(FS, REGISTRY, (m) => void posted.push(m));
+  const be = new WorkletBackend({ clock: () => 0 });
+  be.attach({ postMessage: (m) => core.onMessage(structuredClone(m)) }, FS);
+  const s = new Session({ catalog: CATALOG, backend: be, sessionId: "s-w" });
+  const ok = (command: string, args: Args, actor: ActorKind = "agent") => {
+    const r = s.handle({ v: 1, request_id: `w-${++n}`, command, args }, actor);
+    assert.equal(r.ok, true, JSON.stringify(r));
+    return (r as SuccessResponse).result;
+  };
+  ok("engine.start", {}, "human");
+  ok("batch", { ops: [
+    { command: "module.add", args: { id: "midi", type: "MOD-IO-002" } },
+    { command: "cable.connect", args: { from: { module: "midi", port: "GATE" }, to: { module: "out", port: "IN_L" } } },
+  ] });
+  ok("midi.send", { messages: [{ bytes: ON }] });
+  const L = new Float32Array(128);
+  for (let i = 0; i < 300; i++) {
+    core.process(L, L);
+    if (i % 20 === 19) be.onMessage({ type: "status", status: structuredClone(core.status()) });
+  }
+  const r = ok("output.read", { since: 0 });
+  assert.deepEqual((r.messages as Out[]).map((m) => [m.t, m.bytes]), [[0, ON]]);
+  assert.ok((r.audio as { peak: number[] }).peak[0]! > 0);
+  assert.equal(r.now, (300 * 128) / FS);
 });
 
 test("メインスレッド側の窓口: 楽譜の分だけを捨てる指定が、ワークレットへ渡る", () => {

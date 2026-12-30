@@ -23,13 +23,14 @@ const USAGE = `使い方: agent-modular-synth <コマンド> [--引数 値 ...]
   score.play --json @score.json  引数をまとめて JSON で渡す
 
 MIDI の近道:
-  note C4 E4 67 [--dur 秒] [--vel 強さ] [--ch 1-16] [--at 秒後] [--to 出力機器]
-  cc <番号> <値>              [--ch] [--at] [--to]
-  bend <-8192〜8191>          [--ch] [--at] [--to]
-  raw "90 3C 64" "80 3C 00"   [--at] [--to]   16 進のバイト列
+  note C4 E4 67 [--dur 秒] [--vel 強さ] [--ch 1-16] [--at 秒後]
+  cc <番号> <値>              [--ch] [--at]
+  bend <-8192〜8191>          [--ch] [--at]
+  raw "90 3C 64" "80 3C 00"   [--at]   16 進のバイト列
   listen [--interval ミリ秒] [--seconds 秒]     人の演奏を 1 行 1 件の JSON で出し続ける
+  listen --output [同上]                       シンセが鳴らした音符を、同じ形で出し続ける
   play-midi <ファイル.mid> [--mode append|replace]   音符を楽譜として演奏する(演奏データに残る)
-  play-midi <ファイル.mid> --raw [--to 出力機器]     CC やピッチベンドも含めて、そのまま送る
+  play-midi <ファイル.mid> --raw     CC やピッチベンドも含めて、そのまま送る
   export-midi <演奏データの名前> <出力.mid>
 
 ほか:
@@ -77,15 +78,8 @@ function integer(what: string, text: string | undefined, min: number, max: numbe
   if (text === undefined || text.trim() === "" || !Number.isInteger(v) || v < min || v > max) throw new UsageError(`${what}は ${min}〜${max} の整数: ${text ?? "(なし)"}`);
   return v;
 }
-function destination(f: Flags): Obj {
-  const to = f.flags.get("to");
-  if (to === true) throw new UsageError("--to の値がない");
-  return to === undefined ? {} : { to };
-}
-
 async function midiShortcut(name: string, f: Flags): Promise<void> {
-  const common = ["at", "to"];
-  const opt = options(f, name === "note" ? ["dur", "vel", "ch", ...common] : name === "raw" ? common : ["ch", ...common]);
+  const opt = options(f, name === "note" ? ["dur", "vel", "ch", "at"] : name === "raw" ? ["at"] : ["ch", "at"]);
   const at = opt("at", 0);
   const c = integer("--ch ", String(opt("ch", 1)), 1, 16) - 1;
   let messages: { t: number; bytes: number[] }[];
@@ -112,27 +106,28 @@ async function midiShortcut(name: string, f: Flags): Promise<void> {
       messages = [{ t: at, bytes: [0xe0 | c, v & 0x7f, v >> 7] }];
     }
   }
-  finish(await send("midi.send", { messages, ...destination(f) }));
+  finish(await send("midi.send", { messages }));
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 async function listen(f: Flags): Promise<void> {
-  const opt = options(f, ["interval", "seconds"]);
+  const opt = options(f, ["interval", "seconds", "output"]);
+  const command = f.flags.has("output") ? "output.read" : "midi.read";
   const interval = Math.max(10, opt("interval", 50));
   const until = Date.now() + opt("seconds", Infinity) * 1000;
-  // 始めた時点より後の演奏だけを出す
-  let r = await send("midi.read", { limit: 1 });
+  // 始めた時点より後の分だけを出す
+  let r = await send(command, { limit: 1 });
   let session = r.session_id;
   while (r.ok === true) {
     const result = r.result as { messages: Obj[]; next_since: number; missed: number };
     if (Date.now() >= until) return;
     await sleep(Math.min(interval, Math.max(0, until - Date.now())));
-    r = await send("midi.read", { since: result.next_since, limit: MIDI_LIMITS.log });
+    r = await send(command, { since: result.next_since, limit: MIDI_LIMITS.log });
     if (r.ok === true && r.session_id !== session) {
       // タブが読み込み直された: 番号が 1 に戻っている
       session = r.session_id;
-      r = await send("midi.read", { since: 0, limit: MIDI_LIMITS.log });
+      r = await send(command, { since: 0, limit: MIDI_LIMITS.log });
     }
     if (r.ok !== true) break;
     const got = r.result as { messages: Obj[]; missed: number };
@@ -144,7 +139,7 @@ async function listen(f: Flags): Promise<void> {
 
 async function playMidi(f: Flags): Promise<void> {
   const raw = f.flags.get("raw") === true;
-  options(f, raw ? ["raw", "to"] : ["mode"]);
+  options(f, raw ? ["raw"] : ["mode"]);
   if (f.positional.length !== 1) throw new UsageError("play-midi <ファイル.mid>");
   const mode = f.flags.get("mode") ?? "append";
   if (mode !== "append" && mode !== "replace") throw new UsageError("--mode は append か replace");
@@ -157,7 +152,7 @@ async function playMidi(f: Flags): Promise<void> {
   const events = readSmf(data);
   if (raw) {
     if (events.length === 0) throw new UsageError("MIDI ファイルにメッセージがない");
-    finish(await send("midi.send", { messages: events, ...destination(f) }));
+    finish(await send("midi.send", { messages: events }));
     return;
   }
   const { notes, others } = toNotes(events);
@@ -209,7 +204,7 @@ async function main(argv: string[]): Promise<void> {
   }
   config = resolveConfig({ ...process.env, SYNTH_CLIENT_ID: process.env.SYNTH_CLIENT_ID || "cli" });
   if (["note", "cc", "bend", "raw"].includes(name)) return midiShortcut(name, splitFlags(rest));
-  if (name === "listen") return listen(splitFlags(rest));
+  if (name === "listen") return listen(splitFlags(rest, ["output"]));
   if (name === "play-midi") return playMidi(splitFlags(rest, ["raw"]));
   if (name === "export-midi") return exportMidi(splitFlags(rest));
   const tool = findTool(name);

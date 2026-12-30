@@ -116,7 +116,7 @@ async function main() {
     const first = llm.requests[0];
     assert.equal(first.model, "test-model");
     assert.equal(first.options.num_ctx, 20000);
-    assert.equal(first.tools.length, 32, "MCP と同じツール");
+    assert.equal(first.tools.length, 33, "MCP と同じツール");
     assert.ok(!first.tools.some((t) => t.function.name === "engine_start"), "人のみのコマンドは渡さない");
     assert.ok(!JSON.stringify(first.tools).includes("\"expected_revision\":"), "既定では縮めた説明を渡す(compact)");
     assert.match(first.messages[1].content, /Goal of the performance: 短い テスト/, "目標は書かれたまま渡す");

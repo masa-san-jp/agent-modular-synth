@@ -54,9 +54,9 @@ async function main() {
   try {
     await mcp.connect(transport);
     const { tools } = await mcp.listTools();
-    assert.equal(tools.length, 32);
+    assert.equal(tools.length, 33);
     for (const n of ["patch_delete", "engine_start", "engine_release_panic", "prompt_send"]) assert.equal(tools.some((t) => t.name === n), false, n);
-    ok("アダプタが stdio で起動し、ツール32個を返す(人のみの4つはない)");
+    ok("アダプタが stdio で起動し、ツール33個を返す(人のみの4つはない)");
 
     const context = await browser.newContext();
     const page = await context.newPage();

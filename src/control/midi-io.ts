@@ -1,5 +1,5 @@
-// エージェントの MIDI 入出力(operation-contract §6.4。CMD-35 midi.send、CMD-36 midi.read。DEC-031)。
-// ここは引数の検査と、人が弾いた MIDI の控えだけを持つ。シンセへの予約は Session、機器への送信は MidiPorts(src/web/midi.ts)が行う。
+// エージェントの MIDI 入出力(operation-contract §6.4。CMD-35 midi.send、CMD-36 midi.read、CMD-37 output.read。DEC-031)。
+// ここは引数の検査と、読むための控えだけを持つ。シンセへの予約は Session、出力の観測は src/audio/output-probe.ts が行う。
 import { CommandError } from "./errors.js";
 
 /** 上限(いずれも暫定値。operation-contract §16)。 */
@@ -10,22 +10,11 @@ export const MIDI_LIMITS = {
   queued: 10000,
   /** どれだけ先まで予約できるか [秒]。 */
   horizonSeconds: 900,
-  /** 人が弾いた MIDI を持つ数。 */
+  /** 人が弾いた MIDI と、シンセが出した音符を持つ数(それぞれ)。 */
   log: 1000,
   /** midi.read の既定の件数。 */
   readDefault: 200,
 } as const;
-
-/** MIDI 機器の口。機器を使えるのは、人が接続を許可した後だけ(それまでは空)。 */
-export interface MidiPorts {
-  /** つながっている入力機器の名前。 */
-  inputs(): string[];
-  outputs(): { id: string; name: string }[];
-  /** 出力機器へ、時刻つき(今から `delayMs` 後。昇順)で送る。 */
-  send(outputId: string, events: { delayMs: number; bytes: number[] }[]): void;
-  /** まだ送っていない分を捨て、鳴っているノートを止める。何もなければ何もしない。 */
-  stop(): void;
-}
 
 export interface MidiOut {
   t: number;
@@ -73,14 +62,13 @@ export function trackHeld(held: Set<number>, bytes: readonly number[]): void {
 }
 
 /** midi.send の引数の検査。 */
-export function parseMidiSend(a: Args): { messages: MidiOut[]; to: string } {
-  checkKeys(a, ["messages", "to"]);
+export function parseMidiSend(a: Args): MidiOut[] {
+  checkKeys(a, ["messages"]);
   if (!("messages" in a)) throw bad("messages", "missing");
   if (!Array.isArray(a.messages)) throw bad("messages", "type");
   if (a.messages.length === 0) throw bad("messages", "empty");
-  if ("to" in a && typeof a.to !== "string") throw bad("to", "type");
   if (a.messages.length > MIDI_LIMITS.messages) throw new CommandError("ERR-106", "1 回に送れる MIDI メッセージの数の上限", { limit: "midi_messages", max: MIDI_LIMITS.messages });
-  const messages = a.messages.map((m: unknown, i: number): MidiOut => {
+  return a.messages.map((m: unknown, i: number): MidiOut => {
     const at = `messages[${i}]`;
     if (!isObj(m)) throw bad(at, "type");
     checkKeys(m, ["bytes", "t"], `${at}.`);
@@ -100,11 +88,10 @@ export function parseMidiSend(a: Args): { messages: MidiOut[]; to: string } {
     }
     return { t, bytes };
   });
-  return { messages, to: typeof a.to === "string" ? a.to : "synth" };
 }
 
-/** midi.read の引数の検査。`since` の省略は null。 */
-export function parseMidiRead(a: Args): { since: number | null; limit: number } {
+/** midi.read と output.read の引数の検査。`since` の省略は null。 */
+export function parseLogRead(a: Args): { since: number | null; limit: number } {
   checkKeys(a, ["since", "limit"]);
   const since = "since" in a ? integer("since", a.since) : null;
   const limit = "limit" in a ? integer("limit", a.limit) : MIDI_LIMITS.readDefault;
@@ -115,8 +102,8 @@ export function parseMidiRead(a: Args): { since: number | null; limit: number } 
 
 export type MidiSource = "keyboard" | "device";
 
-export interface MidiLogEntry {
-  seq: number;
+/** 人が弾いた MIDI 1 通。 */
+export interface MidiInputEntry {
   /** 届いた時刻(Unix 時刻のミリ秒)。 */
   time: number;
   source: MidiSource;
@@ -124,21 +111,26 @@ export interface MidiLogEntry {
   bytes: number[];
 }
 
-/** 人が弾いた MIDI の控え(直近の MIDI_LIMITS.log 件)。 */
-export class MidiInputLog {
-  private entries: MidiLogEntry[] = [];
+/** 連番つきの控え(直近の MIDI_LIMITS.log 件)。続きから読める。 */
+export class SeqLog<T extends object> {
+  private entries: ({ seq: number } & T)[] = [];
   private last = 0;
 
-  push(bytes: readonly number[], source: MidiSource, device: string | null, time: number): void {
-    if (bytes[0] === 0xf8 || bytes[0] === 0xfe) return; // クロックとアクティブセンシングは数が多い
-    this.entries.push({ seq: ++this.last, time, source, device, bytes: [...bytes] });
+  push(entry: T): void {
+    this.entries.push({ seq: ++this.last, ...entry });
     if (this.entries.length > MIDI_LIMITS.log) this.entries.shift();
   }
 
-  read(since: number | null, limit: number): { messages: MidiLogEntry[]; next_since: number; missed: number } {
+  read(since: number | null, limit: number): LogPage<T> {
     if (since === null) return { messages: this.entries.slice(-limit), next_since: this.last, missed: 0 };
     const messages = this.entries.filter((e) => e.seq > since).slice(0, limit);
     const oldest = this.entries[0]?.seq ?? 1;
     return { messages, next_since: messages[messages.length - 1]?.seq ?? this.last, missed: Math.max(0, oldest - 1 - since) };
   }
+}
+
+export interface LogPage<T> {
+  messages: ({ seq: number } & T)[];
+  next_since: number;
+  missed: number;
 }

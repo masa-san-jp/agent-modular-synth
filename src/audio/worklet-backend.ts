@@ -10,7 +10,8 @@
 import type { ScheduledEvent } from "../control/performance.js";
 import type { EngineOp, FromWorklet, ToWorklet, WorkletStatus } from "./messages.js";
 import { OutputStage } from "./output-stage.js";
-import type { AudioBackend, BackendStatus, MeterReading, SetLevelResult } from "../control/session.js";
+import { SeqLog } from "../control/midi-io.js";
+import type { AudioBackend, BackendStatus, OutputEntry, OutputReading, MeterReading, SetLevelResult } from "../control/session.js";
 import type { ActorKind, Cable, Patch, PatchModule } from "../control/types.js";
 
 export interface WorkletPort {
@@ -89,6 +90,7 @@ export class WorkletBackend implements AudioBackend {
     const w = msg.status;
     this.last = w;
     this.lastAt = this.clock();
+    for (const n of w.output?.notes ?? []) this.outputLog.push({ t: n.at / w.fs, module: n.module, bytes: n.bytes, cents: n.cents });
     for (const [id, m] of Object.entries(w.meters)) {
       if ("frame" in m) this.frames.set(id, m.frame);
     }
@@ -226,6 +228,13 @@ export class WorkletBackend implements AudioBackend {
     const values: Record<string, unknown> = {};
     for (const f of fields) values[f] = f === "frame" && w?.meters[moduleId] ? (this.frames.get(moduleId) ?? []) : all[f];
     return { values, sampleTime: w?.sampleTime ?? 0, fs: w?.fs ?? this.fs ?? 0, engineRevision: w?.engineRevision ?? null };
+  }
+
+  /** シンセが出したもの(output.read)。状態と一緒に、約 50 ms ごとに届く。 */
+  private outputLog = new SeqLog<OutputEntry>();
+  outputRead(since: number | null, limit: number): OutputReading {
+    const w = this.last;
+    return { audio: w?.output?.audio ?? null, ...this.outputLog.read(since, limit), now: w ? w.sampleTime / w.fs : 0 };
   }
 
   // ---- 演奏(楽譜の予約) ----
