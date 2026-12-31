@@ -2,6 +2,6 @@
   {"name":"low","notes":[{"t":0,"dur":50,"note":36,"ch":1}],"length":47,"fader":{"module_id":"desk","param":"level[1]"},"fade":20},
   {"name":"mid","notes":[{"t":0,"dur":33,"note":43,"ch":2},{"t":31,"dur":33,"note":46,"ch":2}],"length":61,"fader":{"module_id":"desk","param":"level[2]"},"fade":40},
   {"name":"high","notes":[{"t":9,"dur":21,"note":60,"ch":3},{"t":43,"dur":18,"note":62,"ch":3}],"length":73,"fader":{"module_id":"desk","param":"level[3]"},"fade":60},
-  {"name":"drift","notes":[],"params":[{"t":0,"dur":26,"module_id":"low_flt","param":"cutoff","value":-0.3},{"t":26,"dur":27,"module_id":"low_flt","param":"cutoff","value":-1.6}],"length":53},
+  {"name":"drift","notes":[],"params":[{"t":0,"dur":26,"module_id":"low_flt","param":"cutoff","value":0.5},{"t":26,"dur":27,"module_id":"low_flt","param":"cutoff","value":-1}],"length":53},
   {"name":"drift_mid","notes":[],"params":[{"t":0,"dur":37,"module_id":"mid_flt","param":"cutoff","value":0.3},{"t":37,"dur":30,"module_id":"mid_flt","param":"cutoff","value":-1.3}],"length":67}
 ]

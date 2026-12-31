@@ -1,0 +1,120 @@
+{
+ "song": "drone",
+ "minutes": 45,
+ "layers": 5,
+ "changes": 45,
+ "notes": 221,
+ "missed": 0,
+ "quietest_peak": 0.00939687192440033,
+ "silent_reads": 0,
+ "audio_clock_ratio": 0.99999,
+ "clip_count": 0,
+ "nonfinite": 0,
+ "counts": [
+  {
+   "name": "low",
+   "played": 58,
+   "expected": 57,
+   "per": 1
+  },
+  {
+   "name": "mid",
+   "played": 89,
+   "expected": 89,
+   "per": 2
+  },
+  {
+   "name": "high",
+   "played": 74,
+   "expected": 74,
+   "per": 2
+  },
+  {
+   "name": "drift",
+   "played": 102,
+   "expected": 102,
+   "per": 2
+  },
+  {
+   "name": "drift_mid",
+   "played": 81,
+   "expected": 81,
+   "per": 2
+  }
+ ],
+ "heaps": [
+  {
+   "minute": 0,
+   "heap_mb": 3
+  },
+  {
+   "minute": 3.8,
+   "heap_mb": 3
+  },
+  {
+   "minute": 7.5,
+   "heap_mb": 3.2
+  },
+  {
+   "minute": 11.3,
+   "heap_mb": 3
+  },
+  {
+   "minute": 15,
+   "heap_mb": 3.1
+  },
+  {
+   "minute": 18.8,
+   "heap_mb": 3.2
+  },
+  {
+   "minute": 22.6,
+   "heap_mb": 3.2
+  },
+  {
+   "minute": 26.3,
+   "heap_mb": 3.4
+  },
+  {
+   "minute": 30.1,
+   "heap_mb": 3.2
+  },
+  {
+   "minute": 33.8,
+   "heap_mb": 3.2
+  },
+  {
+   "minute": 37.6,
+   "heap_mb": 3.2
+  },
+  {
+   "minute": 41.3,
+   "heap_mb": 3.2
+  }
+ ],
+ "parts": [
+  {
+   "part": 1,
+   "ended_by": "continued",
+   "length_seconds": 1206.2,
+   "scores": 196,
+   "bytes": 37453
+  },
+  {
+   "part": 2,
+   "ended_by": "continued",
+   "length_seconds": 1203.8,
+   "scores": 191,
+   "bytes": 37409
+  },
+  {
+   "part": 3,
+   "ended_by": "stopped",
+   "length_seconds": 276,
+   "scores": 47,
+   "bytes": 13796
+  }
+ ],
+ "page_errors": [],
+ "engine_errors": []
+}

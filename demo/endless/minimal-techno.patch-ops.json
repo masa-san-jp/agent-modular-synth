@@ -1,5 +1,5 @@
 [
-  {"command":"module.add","args":{"id":"desk","type":"MOD-MIX-002","params":{"level[1]":0.75,"level[2]":0.28,"level[3]":0.42,"level[4]":0.3,"level[5]":0.35,"pan[2]":0.15,"pan[3]":-0.2,"pan[5]":0.4}}},
+  {"command":"module.add","args":{"id":"desk","type":"MOD-MIX-002","params":{"level[1]":0.42,"level[2]":0.84,"level[3]":0.84,"level[4]":0.88,"level[5]":0.84,"pan[2]":0.15,"pan[3]":-0.2,"pan[5]":0.4}}},
   {"command":"cable.connect","args":{"from":{"module":"desk","port":"L"},"to":{"module":"out","port":"IN_L"}}},
   {"command":"cable.connect","args":{"from":{"module":"desk","port":"R"},"to":{"module":"out","port":"IN_R"}}},
   {"command":"module.add","args":{"id":"kick_midi","type":"MOD-IO-002","params":{"channel":1,"voices":1}}},
@@ -45,7 +45,7 @@
   {"command":"module.add","args":{"id":"bass_o2","type":"MOD-OSC-001","params":{"tune":0.007}}},
   {"command":"module.add","args":{"id":"bass_mix","type":"MOD-MIX-001","params":{"level1":0.5,"level2":0.5}}},
   {"command":"module.add","args":{"id":"bass_env","type":"MOD-ENV-001","params":{"attack":0.003,"decay":0.2,"sustain":0.3,"release":0.08}}},
-  {"command":"module.add","args":{"id":"bass_flt","type":"MOD-FLT-001","params":{"cutoff":-1.4,"res":0.25}}},
+  {"command":"module.add","args":{"id":"bass_flt","type":"MOD-FLT-001","params":{"cutoff":-0.2,"res":0.25}}},
   {"command":"module.add","args":{"id":"bass_vca","type":"MOD-AMP-001","params":{"cv2_level":0.5}}},
   {"command":"cable.connect","args":{"from":{"module":"bass_midi","port":"PITCH"},"to":{"module":"bass_o1","port":"pitch"}}},
   {"command":"cable.connect","args":{"from":{"module":"bass_midi","port":"PITCH"},"to":{"module":"bass_o2","port":"pitch"}}},
