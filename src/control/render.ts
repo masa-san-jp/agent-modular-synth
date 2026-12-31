@@ -149,7 +149,7 @@ export async function renderPerformance(
   run(lead, false, 0); // 予約から演奏の先頭までの間(0.1 秒)は、書き出しに入れない
   run(body, true, 0);
   // 元の演奏が途中で止められていたら、同じ位置で止める。演奏し終えたら、楽譜が動かしたパラメータをパッチの値へ戻す(実際の演奏と同じ)
-  if (d.ended_by !== null && d.ended_by !== undefined && d.ended_by !== "finished") await send("score.stop");
+  if (d.ended_by !== null && d.ended_by !== undefined && d.ended_by !== "finished" && d.ended_by !== "continued") await send("score.stop");
   else session.pollBackend();
   run(tail, true, body);
   return {

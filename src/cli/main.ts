@@ -29,6 +29,10 @@ MIDI の近道:
   raw "90 3C 64" "80 3C 00"   [--at]   16 進のバイト列
   listen [--interval ミリ秒] [--seconds 秒]     人の演奏を 1 行 1 件の JSON で出し続ける
   listen --output [同上]                       シンセが鳴らした音符を、同じ形で出し続ける
+  wait [--remaining 秒] [--seconds 秒]          続きを書く時が来るまで待つ(予約の残りが --remaining(既定 10)秒以下、
+                                               人の新しい指示、停止。--seconds(既定 90)で一度戻る。
+                                               層だけの演奏は尽きないので、残りでは戻らない)
+  layers <ファイル.json>             層(layer.set の引数の配列)をまとめて重ねる
   play-midi <ファイル.mid> [--mode append|replace]   音符を楽譜として演奏する(演奏データに残る)
   play-midi <ファイル.mid> --raw     CC やピッチベンドも含めて、そのまま送る
   export-midi <演奏データの名前> <出力.mid>
@@ -137,6 +141,25 @@ async function listen(f: Flags): Promise<void> {
   finish(r);
 }
 
+/** 続きの楽譜を書く時が来るまで待ち、状態を出す。`reason` は戻った理由。 */
+async function waitForTurn(f: Flags): Promise<void> {
+  const opt = options(f, ["remaining", "seconds"]);
+  const remaining = opt("remaining", 10);
+  const until = Date.now() + opt("seconds", 90) * 1000;
+  let known: Set<unknown> | null = null;
+  for (;;) {
+    const r = await send("score.get_status");
+    if (r.ok !== true) return void finish(r);
+    const s = r.result as { playing: boolean; remaining: number; scores?: unknown[]; layers?: unknown[]; prompts: { id: unknown; acked: boolean }[] };
+    const open = s.prompts.filter((p) => !p.acked).map((p) => p.id);
+    const reason =
+      r.audio_state !== "running" ? "audio_not_running" : !s.playing ? "not_playing" : open.length > 0 && (known === null || open.some((id) => !known!.has(id))) ? "prompt" : s.remaining <= remaining && !(s.scores?.length === 0 && (s.layers?.length ?? 0) > 0) ? "remaining" : Date.now() >= until ? "timeout" : null;
+    if (reason !== null) return print({ ok: true, reason, audio_state: r.audio_state, ...s });
+    known = new Set(open);
+    await sleep(500);
+  }
+}
+
 async function playMidi(f: Flags): Promise<void> {
   const raw = f.flags.get("raw") === true;
   options(f, raw ? ["raw"] : ["mode"]);
@@ -169,6 +192,25 @@ async function playMidi(f: Flags): Promise<void> {
     }
     if (!finish(r)) return;
   }
+}
+
+/** 層の並び(layer.set の引数の配列)を、順に重ねる。 */
+async function playLayers(f: Flags): Promise<void> {
+  options(f, []);
+  if (f.positional.length !== 1) throw new UsageError("layers <ファイル.json>");
+  let list: unknown;
+  try {
+    list = JSON.parse(readFileSync(f.positional[0]!, "utf8"));
+  } catch (e) {
+    throw new UsageError(`${f.positional[0]} を読めない: ${e instanceof Error ? e.message : e}`);
+  }
+  if (!Array.isArray(list) || list.length === 0 || !list.every((x) => typeof x === "object" && x !== null && !Array.isArray(x))) throw new UsageError("ファイルの中身は、layer.set の引数の配列");
+  let r: Obj = {};
+  for (const args of list as Obj[]) {
+    r = await send("layer.set", args);
+    if (r.ok !== true) break;
+  }
+  finish(r);
 }
 
 async function exportMidi(f: Flags): Promise<void> {
@@ -205,6 +247,8 @@ async function main(argv: string[]): Promise<void> {
   config = resolveConfig({ ...process.env, SYNTH_CLIENT_ID: process.env.SYNTH_CLIENT_ID || "cli" });
   if (["note", "cc", "bend", "raw"].includes(name)) return midiShortcut(name, splitFlags(rest));
   if (name === "listen") return listen(splitFlags(rest, ["output"]));
+  if (name === "wait") return waitForTurn(splitFlags(rest));
+  if (name === "layers") return playLayers(splitFlags(rest));
   if (name === "play-midi") return playMidi(splitFlags(rest, ["raw"]));
   if (name === "export-midi") return exportMidi(splitFlags(rest));
   const tool = findTool(name);

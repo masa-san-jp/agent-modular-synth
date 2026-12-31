@@ -1,0 +1,11 @@
+[
+  {"name":"pad_d","notes":[{"t":0,"dur":17,"note":50,"ch":1}],"length":19.3,"fade":10},
+  {"name":"pad_a","notes":[{"t":5,"dur":18,"note":57,"ch":1}],"length":23.9,"fade":10},
+  {"name":"pad_e","notes":[{"t":9,"dur":16,"note":64,"ch":1}],"length":29.7},
+  {"name":"pad_fs","notes":[{"t":3,"dur":14,"note":66,"ch":1}],"length":31.1},
+  {"name":"pad_b","notes":[{"t":14,"dur":17,"note":59,"ch":1}],"length":37.3},
+  {"name":"bell_1","notes":[{"t":12,"dur":0.3,"note":69,"vel":80,"ch":2},{"t":13.5,"dur":0.3,"note":74,"vel":70,"ch":2}],"length":26.3},
+  {"name":"bell_2","notes":[{"t":18,"dur":0.3,"note":76,"vel":72,"ch":2}],"length":33.7},
+  {"name":"sub","notes":[{"t":2,"dur":40,"note":38,"ch":3},{"t":43,"dur":26,"note":35,"ch":3}],"length":71},
+  {"name":"drift","notes":[],"params":[{"t":0,"dur":21,"module_id":"pad_flt","param":"cutoff","value":0.2},{"t":21,"dur":22,"module_id":"pad_flt","param":"cutoff","value":-1}],"length":43}
+]

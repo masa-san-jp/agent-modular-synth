@@ -208,8 +208,10 @@ function translateSchema(v: unknown, path: string): unknown {
   if (typeof v !== "object" || v === null) return v;
   const out: Obj = {};
   for (const [k, x] of Object.entries(v as Obj)) {
-    if (k === "description" && typeof x === "string") out[k] = TOOL_TEXT_EN[path] ?? x;
-    else if (k === "properties" && typeof x === "object" && x !== null) out[k] = Object.fromEntries(Object.entries(x as Obj).map(([pk, pv]) => [pk, translateSchema(pv, `${path}.properties.${pk}`)]));
+    if (k === "description" && typeof x === "string") {
+      const en = TOOL_TEXT_EN[path] ?? x;
+      if (en !== "") out[k] = en; // 空の訳 = 説明を付けない(score_play と同じ引数など)
+    } else if (k === "properties" && typeof x === "object" && x !== null) out[k] = Object.fromEntries(Object.entries(x as Obj).map(([pk, pv]) => [pk, translateSchema(pv, `${path}.properties.${pk}`)]));
     else out[k] = translateSchema(x, k === "items" ? `${path}.items` : path);
   }
   return out;
@@ -253,7 +255,7 @@ export function clip(text: string, max: number): string {
  * ツール呼出し 1 件を実行し、モデルに返す文字列を作る。english なら、シンセの応答のエラーと注意の文を英語にする
  * (english.ts。人が書いた中身は変えない)。
  */
-export async function runToolCall(call: ToolCall, send: CommandSender, maxChars: number, english = true): Promise<{ text: string; ok: boolean; command: string | null }> {
+export async function runToolCall(call: ToolCall, send: CommandSender, maxChars: number, english = true, endless = false): Promise<{ text: string; ok: boolean; command: string | null }> {
   const tool = TOOLS.find((t) => t.name === call.name);
   if (!tool) {
     const names = TOOLS.map((t) => t.name).join(", ");
@@ -264,6 +266,7 @@ export async function runToolCall(call: ToolCall, send: CommandSender, maxChars:
     return { text: JSON.stringify({ ok: false, error: { code: "bad_arguments", message: `${parsed.error}. Pass the arguments as a JSON object` } }), ok: false, command: tool.command };
   }
   const { expected_revision, idempotency_key, ...args } = parsed.value;
+  if (endless && tool.command === "score.play") args.loop = true; // 続きが間に合わなくても、音が途切れないように
   const envelope: Obj = {};
   if (expected_revision !== undefined) envelope.expected_revision = expected_revision;
   if (idempotency_key !== undefined) envelope.idempotency_key = idempotency_key;
@@ -330,7 +333,8 @@ export function readStatus(res: Obj): PerfStatus | null {
   return {
     audioState: typeof res.audio_state === "string" ? res.audio_state : null,
     playing: r.playing === true,
-    remaining: typeof r.remaining === "number" ? r.remaining : 0,
+    // 層だけの演奏は尽きない
+    remaining: Array.isArray(r.layers) && r.layers.length > 0 && Array.isArray(r.scores) && r.scores.length === 0 ? Infinity : typeof r.remaining === "number" ? r.remaining : 0,
     unackedPrompts: prompts.filter((p) => p.acked === false).map((p) => ({ id: Number(p.id), text: String(p.text) })),
     plan: typeof r.plan === "object" && r.plan !== null ? (r.plan as PerfStatus["plan"]) : null,
   };
@@ -387,6 +391,8 @@ export function adaptiveLead(base: number, thinkSeconds: number | undefined): nu
 // ---------------------------------------------------------------------------------------
 
 export const END_MARK = "[END]";
+/** 止めるまで続けるとき、最初の知らせに足す文。 */
+export const ENDLESS_NOTE = `This performance is endless: never finish and never reply ${END_MARK}. Each score repeats until your next one arrives, so keep developing the music with small changes.`;
 
 /** 音が出る最小の形の見本(batch の引数)。小さいモデルは、文章より見本をまねる方が確実。 */
 export const BASIC_VOICE_BATCH = JSON.stringify({
@@ -475,6 +481,8 @@ export interface RunOptions {
   toolDetail?: ToolDetail;
   /** 曲調(音作りの目安を指示文に足す)。省略時は目標の文から読み取る。null なら足さない(共通の目安だけ)。 */
   style?: StyleName | null;
+  /** 止めるまで続ける: 楽譜に loop を付け、[END] では終わらず、LLM の失敗でも止まらない。 */
+  endless?: boolean;
   /** 起こす回数の上限(試験用。既定は無制限)。 */
   maxWakes?: number;
   log?: (line: string) => void;
@@ -505,7 +513,7 @@ export async function run(o: RunOptions): Promise<RunResult> {
   const st0 = await status();
   const messages: ChatMessage[] = [
     { role: "system", content: systemPrompt(style) },
-    { role: "user", content: firstUserMessage(o.goal, st0) },
+    { role: "user", content: firstUserMessage(o.goal, st0) + (o.endless ? `\n${ENDLESS_NOTE}` : "") },
   ];
   const state = { audioRunning: st0?.audioState === "running", seenPromptIds: new Set<number>(), ended: false, wokeWhileIdle: false };
   for (const p of st0?.unackedPrompts ?? []) state.seenPromptIds.add(p.id);
@@ -518,6 +526,10 @@ export async function run(o: RunOptions): Promise<RunResult> {
     const started = Date.now();
     try {
       await thinkInner();
+    } catch (e) {
+      if (!o.endless) throw e;
+      log(`[注意] LLM の呼出しに失敗した。今の楽譜を繰り返しながら、10 秒後にもう一度試す: ${e instanceof Error ? e.message : e}`);
+      await sleep(10000);
     } finally {
       lastThink = (Date.now() - started) / 1000;
     }
@@ -537,7 +549,7 @@ export async function run(o: RunOptions): Promise<RunResult> {
           messages.push({ role: "user", content: `Your reply was empty. Call a tool (for example score_play), or reply ${END_MARK} to finish.` });
           continue;
         }
-        if (reply.content.includes(END_MARK)) {
+        if (reply.content.includes(END_MARK) && !o.endless) {
           state.ended = true;
           log("[終わり] モデルが演奏の終わりを宣言した。予約が鳴り終わったら終了する");
         }
@@ -545,7 +557,7 @@ export async function run(o: RunOptions): Promise<RunResult> {
       }
       for (const call of reply.toolCalls) {
         toolCalls++;
-        const r = await runToolCall(call, o.send, maxResult, (o.toolDetail ?? "compact") === "compact");
+        const r = await runToolCall(call, o.send, maxResult, (o.toolDetail ?? "compact") === "compact", o.endless === true);
         log(`[ツール] ${call.name} ${clip(typeof call.arguments === "string" ? call.arguments : JSON.stringify(call.arguments ?? {}), 160)} → ${r.ok ? "ok" : `失敗 ${clip(r.text, 200)}`}`);
         messages.push({ role: "tool", content: r.text, toolCallId: call.id, toolName: call.name });
       }
@@ -580,5 +592,6 @@ export async function run(o: RunOptions): Promise<RunResult> {
     messages.push({ role: "user", content: wakeMessage(reason, st, lastThink) });
     await think();
     wakes++;
+    if (messages.length > 2000) messages.splice(2, messages.length - 1000); // 送るときに切るので、古い分は持たない
   }
 }

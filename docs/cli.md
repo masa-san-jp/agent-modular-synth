@@ -24,7 +24,7 @@ node dist/src/cli/main.js <コマンド> [--引数 値 ...]
 
 - 標準出力は応答の JSON だけ(操作契約 §3.2)。補足は標準エラーに出る。
 - 終了コード: 0 = 成功、1 = 失敗の応答(`ok: false`)、2 = 使い方の誤り(何も送っていない)。
-- 使えるのは MCP のツールと同じ 33 個。人だけが行えるもの(音声の開始、緊急停止の解除、パッチの削除、指示の送信)はない。
+- 使えるのは MCP のツールと同じ 35 個。人だけが行えるもの(音声の開始、緊急停止の解除、パッチの削除、指示の送信)はない。
 - 環境変数は MCP アダプタと同じ(`SYNTH_URL`、`SYNTH_AGENT_TOKEN`、`SYNTH_TOKEN_FILE`、`SYNTH_CLIENT_ID`。既定の名前は `cli`)。保存先を変えるのはサーバー側の `SYNTH_PATCH_DIR`・`SYNTH_PERFORMANCE_DIR`。
 
 ## MIDI
@@ -40,5 +40,10 @@ node dist/src/cli/main.js <コマンド> [--引数 値 ...]
 | `synth play-midi 曲.mid` | 音符を楽譜にして演奏する。演奏データに残り、音声ファイルにもできる。CC などは入らない |
 | `synth play-midi 曲.mid --raw` | CC・ピッチベンドも含めてそのまま送る(10000 件・900 秒まで。演奏データには残らない) |
 | `synth export-midi <演奏データの名前> 出力.mid` | 演奏データの音符を標準 MIDI ファイルにする(パラメータの変化は入らない) |
+
+## エンドレスに演奏する
+`synth score.play --json @曲.json --loop` で、次の楽譜が来るまで繰り返す。`synth wait` は、続きを書く時(予約の残りが `--remaining` 秒以下(既定 10)、人の新しい指示、停止)まで待って、状態と理由(`reason`)を返す。`--seconds`(既定 90)で一度戻る。止めるのは `synth score.stop`。
+
+`synth layers <ファイル.json>` は、層(`layer.set` の引数の配列)をまとめて重ねる。環境的な音楽の例は `demo/endless/`(作り方は `demo/endless/make.mjs`)。
 
 - 鳴り続けたら `synth score.stop`。すべて止めるなら `synth engine.panic`(解除は人だけ)。

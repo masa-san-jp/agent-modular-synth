@@ -10,6 +10,8 @@ import { AudioBackend, OutputEntry, OutputReading, BackendStatus, MeterReading, 
 import { ActorKind, Cable, Patch, PatchModule } from "./types.js";
 
 type Op = () => void;
+/** チャンネル 0〜15 × 128 + ノート番号。 */
+const noteKey = (bytes: readonly number[]): number => ((bytes[0]! & 0x0f) << 7) | bytes[1]!;
 
 export class EngineBackend implements AudioBackend {
   private engine: Engine;
@@ -28,6 +30,8 @@ export class EngineBackend implements AudioBackend {
   private outputLog = new SeqLog<OutputEntry>();
   /** midi.send で鳴らし、まだ離していないノート(チャンネル 0〜15 × 128 + ノート番号)。すべて捨てるときに止める。 */
   private liveHeld = new Set<number>();
+  /** 層の音で、鳴っているものの数(キーは liveHeld と同じ)。 */
+  private holding = new Map<number, number>();
   /** 楽譜が動かしているパラメータ(キーは "モジュールID\u0000名前")と、動かす前のパッチの値。演奏が終わる・止まると戻す。 */
   private overrides = new Map<string, { id: string; name: string; original: number }>();
   /** 進行中の、直線で動かす変化。 */
@@ -191,13 +195,47 @@ export class EngineBackend implements AudioBackend {
   scheduleMidi(events: readonly MidiEventAt[]): void {
     if (events.length === 0) return;
     const rest = this.schedule.slice(this.scheduleHead);
-    const add: MidiEventAt[] = events.map((e) => ("bytes" in e ? { at: e.at, bytes: [...e.bytes], ...(e.live ? { live: true as const } : {}) } : { at: e.at, param: { ...e.param } }));
+    const add: MidiEventAt[] = events.map((e) => ("bytes" in e ? { at: e.at, bytes: [...e.bytes], ...(e.live ? { live: true as const } : {}), ...(e.tag !== undefined ? { tag: e.tag } : {}), ...(e.hold ? { hold: true as const } : {}) } : { at: e.at, param: { ...e.param }, ...(e.tag !== undefined ? { tag: e.tag } : {}) }));
     // 既存の予約の末尾より後なら、後ろへ足すだけ(続きの楽譜はこの形)。そうでなければ並べ直す(同じ時刻は先に予約した方が先)
     const sorted = rest.length === 0 || add[0]!.at >= rest[rest.length - 1]!.at;
     // すぐに送る MIDI(CC の連続など)は、すべての予約より前: 並べ直さない(音声の処理の中なので、長い楽譜の間も軽く済ませる)
     const first = !sorted && add[add.length - 1]!.at < rest[0]!.at;
     this.schedule = sorted ? rest.concat(add) : first ? add.concat(rest) : rest.concat(add).sort((x, y) => x.at - y.at);
     this.scheduleHead = 0;
+  }
+
+  /** その印の予約だけを取り消す。層の音で、もう鳴らしたものは、その場で離す。 */
+  cancelTag(tag: number): void {
+    const waiting = new Map<number, number>();
+    const release: number[][] = [];
+    this.schedule = this.schedule.slice(this.scheduleHead).filter((e) => {
+      if (e.tag !== tag) return true;
+      if ("bytes" in e && e.hold) {
+        const key = noteKey(e.bytes);
+        const n = waiting.get(key) ?? 0;
+        if ((e.bytes[0]! & 0xf0) === 0x90) waiting.set(key, n + 1);
+        else if (n > 0) waiting.set(key, n - 1);
+        else release.push(e.bytes);
+      }
+      return false;
+    });
+    this.scheduleHead = 0;
+    for (const bytes of release) this.hold(bytes);
+  }
+
+  /** 層の音。同じ高さの音が重なったら、鳴らし直し、離すのは最後の 1 つが終わったとき。 */
+  private hold(bytes: readonly number[]): void {
+    const key = noteKey(bytes);
+    const n = this.holding.get(key) ?? 0;
+    if ((bytes[0]! & 0xf0) === 0x90) {
+      if (n > 0) this.midi([0x80 | (key >> 7), key & 0x7f, 0]);
+      this.holding.set(key, n + 1);
+      this.midi(bytes);
+    } else if (n > 1) this.holding.set(key, n - 1);
+    else {
+      this.holding.delete(key);
+      this.midi(bytes);
+    }
   }
 
   /**
@@ -216,6 +254,7 @@ export class EngineBackend implements AudioBackend {
       for (const k of this.liveHeld) this.midi([0x80 | (k >> 7), k & 0x7f, 0]);
       this.liveHeld.clear();
     }
+    this.holding.clear(); // 鳴っている層の音のノートオフは、必ず予約の中にある(上で渡した)
     this.schedule = kept;
     this.scheduleHead = 0;
     this.ramps = [];
@@ -232,6 +271,7 @@ export class EngineBackend implements AudioBackend {
   /** 予約されていた出来事 1 つを行う(その時刻のサンプルを処理する直前)。 */
   private fire(e: MidiEventAt, t: number): void {
     if ("bytes" in e) {
+      if (e.hold) return this.hold(e.bytes);
       this.midi(e.bytes);
       if (e.live) trackHeld(this.liveHeld, e.bytes);
       return;

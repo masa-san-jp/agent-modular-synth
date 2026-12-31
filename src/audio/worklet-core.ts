@@ -113,6 +113,9 @@ export class WorkletCore {
         case "schedule":
           be.scheduleMidi(msg.events);
           break;
+        case "cancel_tag":
+          be.cancelTag(msg.tag);
+          break;
         case "clear_schedule":
           be.clearSchedule(msg.keepLive);
           break;

@@ -771,7 +771,7 @@ function renderPerformance(): void {
   // 経過 / 予定(予定がなければ、経過だけ)
   const clock = p.plan.duration_seconds === null ? formatClock(p.plan.elapsed_seconds) : `${formatClock(p.plan.elapsed_seconds)} / ${formatClock(p.plan.duration_seconds)}`;
   // 演奏中だけ、時計を出す(経過 / 予定、残りの秒)。演奏していないときは、何も書かない
-  $("perf-state").textContent = p.playing ? `▶ ${clock}  +${p.remaining.toFixed(1)}s` : "";
+  $("perf-state").textContent = p.playing ? `▶ ${clock}${p.scores.length > 0 ? `  +${p.remaining.toFixed(1)}s` : ""}${p.layers.length > 0 ? `  LAYER ${p.layers.length}` : ""}` : "";
   $("perf-saved").textContent = lastSaved;
   $<HTMLButtonElement>("score-stop").disabled = !p.playing;
   // 指示の一覧は、中身が変わったときだけ作り直す
@@ -799,7 +799,7 @@ function hudItems(): string[] {
     st.panic ? "panic" : st.audioState === "running" ? "audio run" : st.audioState === "stopped" ? "audio off" : "audio hold",
     `rev ${session.revision}`,
     `mod ${patch.modules.length} · cbl ${patch.cables.length}`,
-    p.playing ? `play ${Math.ceil(p.remaining)}s` : "idle",
+    p.playing ? (p.scores.length > 0 ? `play ${Math.ceil(p.remaining)}s` : `layer ${p.layers.length}`) : "idle",
     `out ${st.levelDb}db`,
   ];
 }

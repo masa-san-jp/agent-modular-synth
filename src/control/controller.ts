@@ -368,6 +368,14 @@ export class Controller {
    * それ以外の失敗では、その演奏の保存をやめる。
    */
   private async writePerformance(entry: PerformanceFile, w: HeldPerformance): Promise<void> {
+    await this.writeOnce(entry, w);
+    // 閉じて書き終えたものは忘れる(長く演奏し続けても、メモリが増えない)
+    const done = (e: PerformanceFile): boolean => e.last.closed && (e.failed || e.pending === null);
+    for (const [id, e] of this.perfNames) if (done(e)) this.perfNames.delete(id);
+    for (let i = this.recovered.length - 1; i >= 0; i--) if (done(this.recovered[i]!)) this.recovered.splice(i, 1);
+  }
+
+  private async writeOnce(entry: PerformanceFile, w: HeldPerformance): Promise<void> {
     if (entry.failed) return;
     const store = this.performances!;
     const fail = (reason: string): void => {

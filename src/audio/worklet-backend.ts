@@ -261,6 +261,10 @@ export class WorkletBackend implements AudioBackend {
     this.send({ type: "schedule", events });
   }
 
+  cancelTag(tag: number): void {
+    this.send({ type: "cancel_tag", tag });
+  }
+
   clearSchedule(keepLive?: true): void {
     this.send(keepLive ? { type: "clear_schedule", keepLive } : { type: "clear_schedule" });
   }
