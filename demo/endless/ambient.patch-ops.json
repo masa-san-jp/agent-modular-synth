@@ -1,5 +1,5 @@
 [
-  {"command":"module.add","args":{"id":"desk","type":"MOD-MIX-002","params":{"level[1]":0.42,"level[2]":0.3,"level[3]":0.5,"level[4]":0.3,"pan[2]":-0.35,"pan[3]":0.45}}},
+  {"command":"module.add","args":{"id":"desk","type":"MOD-MIX-002","params":{"level[1]":0.42,"level[2]":0.3,"level[3]":0.95,"level[4]":0.17,"pan[2]":-0.35,"pan[3]":0.45}}},
   {"command":"cable.connect","args":{"from":{"module":"desk","port":"L"},"to":{"module":"out","port":"IN_L"}}},
   {"command":"cable.connect","args":{"from":{"module":"desk","port":"R"},"to":{"module":"out","port":"IN_R"}}},
   {"command":"module.add","args":{"id":"pad_midi","type":"MOD-IO-002","params":{"channel":1,"voices":8}}},

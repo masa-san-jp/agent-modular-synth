@@ -44,7 +44,7 @@ const songs = {
   drone: {
     patch: [
       ...desk({ "level[1]": 0.6, "level[2]": 0.35, "level[3]": 0.28, "pan[2]": -0.35, "pan[3]": 0.35 }),
-      ...voice("low", 1, 3, "saw", slow, -1.2),
+      ...voice("low", 1, 3, "saw", slow, -0.6),
       ...voice("mid", 2, 3, "saw", slow, -0.8),
       ...voice("high", 3, 3, "tri", slow, 0.2),
       con("low_vca.out", "desk.in1"),
@@ -56,14 +56,14 @@ const songs = {
       { name: "low", notes: [{ t: 0, dur: 50, note: 36, ch: 1 }], length: 47, fader: fader(1), fade: 20 },
       { name: "mid", notes: [{ t: 0, dur: 33, note: 43, ch: 2 }, { t: 31, dur: 33, note: 46, ch: 2 }], length: 61, fader: fader(2), fade: 40 },
       { name: "high", notes: [{ t: 9, dur: 21, note: 60, ch: 3 }, { t: 43, dur: 18, note: 62, ch: 3 }], length: 73, fader: fader(3), fade: 60 },
-      { name: "drift", notes: [], params: [par(0, 26, "low_flt", "cutoff", -0.3), par(26, 27, "low_flt", "cutoff", -1.6)], length: 53 },
+      { name: "drift", notes: [], params: [par(0, 26, "low_flt", "cutoff", 0.5), par(26, 27, "low_flt", "cutoff", -1)], length: 53 },
       { name: "drift_mid", notes: [], params: [par(0, 37, "mid_flt", "cutoff", 0.3), par(37, 30, "mid_flt", "cutoff", -1.3)], length: 67 },
     ],
   },
   // 1 音ずつを、長さの違う層に置く。和音は、重なりから偶然できる
   ambient: {
     patch: [
-      ...desk({ "level[1]": 0.42, "level[2]": 0.3, "level[3]": 0.5, "level[4]": 0.3, "pan[2]": -0.35, "pan[3]": 0.45 }),
+      ...desk({ "level[1]": 0.42, "level[2]": 0.3, "level[3]": 0.95, "level[4]": 0.17, "pan[2]": -0.35, "pan[3]": 0.45 }),
       ...voice("pad", 1, 8, "saw", { attack: 3, decay: 2, sustain: 0.8, release: 6 }, -0.6),
       ...voice("bell", 2, 6, "sine", { attack: 0.03, decay: 2.5, sustain: 0, release: 3 }, 1.5),
       ...voice("sub", 3, 2, "sine", { attack: 4, decay: 1, sustain: 1, release: 6 }, 0),
@@ -88,7 +88,7 @@ const songs = {
   // 126 BPM。長さの単位は拍。キックは 4 拍、型は 3 拍・5 拍・7 拍で、重なり方が 420 拍(200 秒)で 1 周する。フィルタは別の長さで動く
   "minimal-techno": {
     patch: [
-      ...desk({ "level[1]": 0.75, "level[2]": 0.28, "level[3]": 0.42, "level[4]": 0.3, "level[5]": 0.35, "pan[2]": 0.15, "pan[3]": -0.2, "pan[5]": 0.4 }),
+      ...desk({ "level[1]": 0.42, "level[2]": 0.84, "level[3]": 0.84, "level[4]": 0.88, "level[5]": 0.84, "pan[2]": 0.15, "pan[3]": -0.2, "pan[5]": 0.4 }),
       // キック: 正弦波の高さを、短いエンベロープで落とす
       add("kick_midi", "MOD-IO-002", { channel: 1, voices: 1 }),
       add("kick_penv", "MOD-ENV-001", { attack: 0.001, decay: 0.045, sustain: 0, release: 0.03 }),
@@ -115,7 +115,7 @@ const songs = {
       con("hat_vca.out", "desk.in2"),
       ...voice("pluck", 3, 3, "saw", { attack: 0.002, decay: 0.16, sustain: 0, release: 0.1 }, 0.2),
       con("pluck_vca.out", "desk.in3"),
-      ...voice("bass", 4, 1, "saw", { attack: 0.003, decay: 0.2, sustain: 0.3, release: 0.08 }, -1.4),
+      ...voice("bass", 4, 1, "saw", { attack: 0.003, decay: 0.2, sustain: 0.3, release: 0.08 }, -0.2),
       con("bass_vca.out", "desk.in4"),
       ...echo("pluck_vca.out", 5, 0.357, 0.6, 1),
       out(1.6),

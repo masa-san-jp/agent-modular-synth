@@ -7,7 +7,7 @@
   {"command":"module.add","args":{"id":"low_o2","type":"MOD-OSC-001","params":{"tune":0.007}}},
   {"command":"module.add","args":{"id":"low_mix","type":"MOD-MIX-001","params":{"level1":0.5,"level2":0.5}}},
   {"command":"module.add","args":{"id":"low_env","type":"MOD-ENV-001","params":{"attack":6,"decay":2,"sustain":0.9,"release":8}}},
-  {"command":"module.add","args":{"id":"low_flt","type":"MOD-FLT-001","params":{"cutoff":-1.2,"res":0.25}}},
+  {"command":"module.add","args":{"id":"low_flt","type":"MOD-FLT-001","params":{"cutoff":-0.6,"res":0.25}}},
   {"command":"module.add","args":{"id":"low_vca","type":"MOD-AMP-001","params":{"cv2_level":0.5}}},
   {"command":"cable.connect","args":{"from":{"module":"low_midi","port":"PITCH"},"to":{"module":"low_o1","port":"pitch"}}},
   {"command":"cable.connect","args":{"from":{"module":"low_midi","port":"PITCH"},"to":{"module":"low_o2","port":"pitch"}}},
