@@ -133,6 +133,8 @@ test("VER-A-013f wait: 予約の残りが少ない・人の新しい指示・停
       assert.equal((await p).reason, "prompt");
       status = { playing: true, remaining: 8, prompts: [] };
       assert.equal((await wait()).reason, "remaining");
+      status = { playing: true, remaining: 0, prompts: [], scores: [], layers: [{ name: "a" }] };
+      assert.equal((await wait("--seconds", "0.2")).reason, "timeout", "層だけの演奏は尽きない");
       status = { playing: false, remaining: 0, prompts: [] };
       assert.equal((await wait()).reason, "not_playing");
     },

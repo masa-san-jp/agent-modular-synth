@@ -80,7 +80,7 @@ test("ツールの一覧は MCP と同じ(人のみのコマンドを含まな�
 test("ツールの説明を縮める(compact、既定): 封筒の項目と検査だけの項目を除き、範囲と選択肢と引数の説明は残す。full は MCP と同じ", () => {
   const full = toolSpecs("full");
   const compact = toolSpecs();
-  assert.deepEqual(compact.map((t) => t.name), full.map((t) => t.name), "ツールは同じ 33 個");
+  assert.deepEqual(compact.map((t) => t.name), full.map((t) => t.name), "ツールは同じ 35 個");
   assert.deepEqual(full.map((t) => t.description), TOOLS.map((t) => t.description));
   const text = JSON.stringify(compact);
   assert.ok(text.length < JSON.stringify(full).length * 0.5, `半分以下になる: ${text.length} / ${JSON.stringify(full).length}`);

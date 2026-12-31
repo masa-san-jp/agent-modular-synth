@@ -91,13 +91,13 @@ npm run dev
 ```
 `batch` の `ops` の中の `command` は、ツール名ではなく `.` 区切りのコマンド名で書く。
 
-### ツール(33個)
+### ツール(35個)
 ツール名は、共通コマンド名の `.` を `_` に置き換えたもの。各ツールの入力は、そのコマンドの引数に、任意の `expected_revision` と `idempotency_key` を加えたもの。
 
 | 分類 | ツール |
 |---|---|
 | 読出しのみ | `module_list_types`、`module_get`、`patch_get`、`patch_list`、`patch_read`、`meter_read`、`engine_get_status`、`score_get_status`、`performance_list`、`performance_read`、`midi_read`(人が弾いた MIDI)、`output_read`(シンセが出しているもの) |
-| 演奏 | `score_play`(楽譜を送る)、`score_stop`(止める)、`performance_set_plan`(演奏の長さの予定)、`performance_replay`(保存した演奏を再演奏する。パッチを置き換える)、`midi_send`(MIDI メッセージを送る) |
+| 演奏 | `score_play`(楽譜を送る)、`layer_set`・`layer_remove`(長さの違う層を重ねる)、`score_stop`(止める)、`performance_set_plan`(演奏の長さの予定)、`performance_replay`(保存した演奏を再演奏する。パッチを置き換える)、`midi_send`(MIDI メッセージを送る) |
 | パッチを変える(`history_undo` で取り消せる) | `module_add`、`module_remove`、`module_move`、`cable_connect`、`cable_disconnect`、`param_set`、`batch`、`patch_new`、`patch_load`、`patch_set_meta` |
 | 取り消し・やり直し | `history_undo`、`history_redo` |
 | パッチ以外を変える(取り消し不可) | `patch_save`、`engine_panic`、`output_set_level`、`performance_render`(音声ファイルを作る) |
@@ -138,6 +138,7 @@ npm run dev
    ```
 3. 応答の `remaining`(予約の末尾までの秒)が尽きる前に、次の楽譜を `score_play` で送る。前の楽譜の終わりに、切れ目なく続く。間に合わなくても演奏は再開するが、間が空く。長めの楽譜(数小節〜数十秒)を先に送っておくと、次を考える時間ができる。
    **エンドレスに演奏するには `loop: true` を付ける。** 続きが来なければ同じ楽譜を切れ目なく繰り返し、続きを送ると今の回の終わりで切り替わる。エージェントが作業を終えても鳴り続ける(止めるのは `score_stop`)。
+   **ドローン・アンビエント・ミニマルのような環境的な音楽には `layer_set` を使う。** 長さの違う層を重ねると、それぞれが独立に、止めるまで繰り返す(操作契約 §6.5。例は `demo/endless/`)。
 4. 人は画面の「演奏への指示」に指示を書ける。次の楽譜を書く前に `score_get_status`(または `score_play` の応答)の `prompts` を読み、`acked: false` の指示を踏まえる。踏まえた楽譜には `ack_prompt`(その指示の `id`)を付ける。画面に「反映済み」と出る。
 5. 音色を動かしたいときは、楽譜に `params`(パラメータの変化)を書く。「8 拍目から 8 拍かけてフィルタを開く」なら次のとおり。位置は拍に正確に合う。変わるのは音声側の値だけで、パッチは変わらない。演奏が終わるとパッチの値に戻る。
    ```json

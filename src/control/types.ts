@@ -200,6 +200,8 @@ export interface PerformanceStatus {
   scores: { score_id: number; actor: ActorInfo; starts_in: number; ends_in: number; notes: number }[];
   /** 続きが来なければ繰り返す楽譜(`repeats` は、これまでに繰り返した回数)。なければ null。 */
   loop: { score_id: number; repeats: number } | null;
+  /** 重ねている層(CMD-38)。`remaining` は層を含まない。 */
+  layers: { name: string; level: number; length_seconds: number; repeats: number; next_in: number; removing: boolean }[];
   /** 人からの指示(新しいものが後)。`acked` は、エージェントがその指示を踏まえた楽譜を送ったか。 */
   prompts: { id: number; text: string; acked: boolean }[];
   /**
@@ -213,7 +215,7 @@ export interface PerformanceStatus {
 export interface PerformanceChangedEvent extends EventBase {
   event: "performance.changed";
   data: PerformanceStatus & {
-    reason: "score_queued" | "score_replaced" | "stopped" | "finished" | "prompt_sent" | "prompt_acked" | "plan_changed";
+    reason: "score_queued" | "score_replaced" | "stopped" | "finished" | "prompt_sent" | "prompt_acked" | "plan_changed" | "layers_changed";
     /** 演奏が終わった・アプリが止めた(緊急停止、音声の停止)ときは null。 */
     actor: ActorInfo | null;
   };

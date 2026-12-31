@@ -208,8 +208,10 @@ function translateSchema(v: unknown, path: string): unknown {
   if (typeof v !== "object" || v === null) return v;
   const out: Obj = {};
   for (const [k, x] of Object.entries(v as Obj)) {
-    if (k === "description" && typeof x === "string") out[k] = TOOL_TEXT_EN[path] ?? x;
-    else if (k === "properties" && typeof x === "object" && x !== null) out[k] = Object.fromEntries(Object.entries(x as Obj).map(([pk, pv]) => [pk, translateSchema(pv, `${path}.properties.${pk}`)]));
+    if (k === "description" && typeof x === "string") {
+      const en = TOOL_TEXT_EN[path] ?? x;
+      if (en !== "") out[k] = en; // 空の訳 = 説明を付けない(score_play と同じ引数など)
+    } else if (k === "properties" && typeof x === "object" && x !== null) out[k] = Object.fromEntries(Object.entries(x as Obj).map(([pk, pv]) => [pk, translateSchema(pv, `${path}.properties.${pk}`)]));
     else out[k] = translateSchema(x, k === "items" ? `${path}.items` : path);
   }
   return out;
@@ -331,7 +333,8 @@ export function readStatus(res: Obj): PerfStatus | null {
   return {
     audioState: typeof res.audio_state === "string" ? res.audio_state : null,
     playing: r.playing === true,
-    remaining: typeof r.remaining === "number" ? r.remaining : 0,
+    // 層だけの演奏は尽きない
+    remaining: Array.isArray(r.layers) && r.layers.length > 0 && Array.isArray(r.scores) && r.scores.length === 0 ? Infinity : typeof r.remaining === "number" ? r.remaining : 0,
     unackedPrompts: prompts.filter((p) => p.acked === false).map((p) => ({ id: Number(p.id), text: String(p.text) })),
     plan: typeof r.plan === "object" && r.plan !== null ? (r.plan as PerfStatus["plan"]) : null,
   };

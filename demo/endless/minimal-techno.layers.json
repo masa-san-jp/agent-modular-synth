@@ -1,0 +1,9 @@
+[
+  {"name":"kick","notes":[{"t":0,"dur":0.2,"note":33,"ch":1},{"t":1,"dur":0.2,"note":33,"ch":1},{"t":2,"dur":0.2,"note":33,"ch":1},{"t":3,"dur":0.2,"note":33,"ch":1}],"length":4,"tempo_bpm":126,"sync":4},
+  {"name":"hat","notes":[{"t":0.5,"dur":0.1,"note":60,"ch":2},{"t":1.5,"dur":0.1,"note":60,"ch":2},{"t":2.5,"dur":0.1,"note":60,"ch":2},{"t":3.5,"dur":0.1,"note":60,"ch":2}],"length":4,"fader":{"module_id":"desk","param":"level[2]"},"fade":30,"tempo_bpm":126,"sync":4},
+  {"name":"bass","notes":[{"t":0.5,"dur":0.2,"note":45,"ch":4},{"t":0.75,"dur":0.2,"note":45,"ch":4},{"t":1.5,"dur":0.2,"note":45,"ch":4},{"t":2.75,"dur":0.2,"note":48,"ch":4},{"t":3.5,"dur":0.2,"note":45,"ch":4}],"length":4,"tempo_bpm":126,"sync":4},
+  {"name":"pluck_3","notes":[{"t":0,"dur":0.2,"note":57,"ch":3},{"t":1.75,"dur":0.2,"note":60,"ch":3}],"length":3,"tempo_bpm":126,"sync":4},
+  {"name":"pluck_5","notes":[{"t":0.75,"dur":0.2,"note":64,"ch":3},{"t":3.25,"dur":0.2,"note":67,"ch":3}],"length":5,"fade":20,"tempo_bpm":126,"sync":4},
+  {"name":"pluck_7","notes":[{"t":2.5,"dur":0.2,"note":69,"ch":3}],"length":7,"fade":40,"tempo_bpm":126,"sync":4},
+  {"name":"sweep","notes":[],"params":[{"t":0,"dur":41,"module_id":"pluck_flt","param":"cutoff","value":1.6},{"t":41,"dur":48,"module_id":"pluck_flt","param":"cutoff","value":-0.6}],"length":89,"tempo_bpm":126,"sync":4}
+]

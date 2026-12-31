@@ -66,6 +66,8 @@ export const TABLE: readonly CommandRow[] = [
   { id: "CMD-35", command: "midi.send", summary: "MIDI メッセージをシンセへ送る", changes: false, undo: "no" },
   { id: "CMD-36", command: "midi.read", summary: "画面鍵盤と MIDI 機器から届いた MIDI メッセージ(人の演奏)を読む", changes: false, undo: "na" },
   { id: "CMD-37", command: "output.read", summary: "シンセが出しているもの(鳴らした音符を MIDI の形で、最終出力の音量と帯域)を読む", changes: false, undo: "na" },
+  { id: "CMD-38", command: "layer.set", summary: "層(自分の長さで繰り返す楽譜)を重ねる、中身・音量を変える", changes: false, undo: "no" },
+  { id: "CMD-39", command: "layer.remove", summary: "層を消す(フェードできる)", changes: false, undo: "no" },
 ];
 
 // ---- 引数(契約 §6 の各コマンドの引数表。値の検査はコマンド処理が行う。ここは形を伝えるだけ) ----
@@ -103,9 +105,7 @@ interface ArgSpec {
 /** batch に入れられるコマンド(§6 の表の batch 列が ○)。 */
 export const BATCHABLE: readonly string[] = Object.keys(COMMANDS).filter((c) => COMMANDS[c].batch === true);
 
-export const ARGS: Readonly<Record<string, ArgSpec>> = {
-  "score.play": {
-    properties: {
+const SCORE_BODY = {
       notes: {
         type: "array",
         description: "音符の並び(順は問わない)。和音は同じ t の音符を並べる。休みは音符を置かない",
@@ -143,6 +143,12 @@ export const ARGS: Readonly<Record<string, ArgSpec>> = {
       },
       length: { type: "number", exclusiveMinimum: 0, description: "楽譜の長さ(単位は t と同じ)。次の楽譜はこの後に続く。省略時は最後の音符の終わり。小節の区切りに合わせると、続きがずれない" },
       tempo_bpm: { type: "number", minimum: 20, maximum: 1000, description: "指定すると t・dur・length の単位が拍になる。省略時は秒" },
+} satisfies Record<string, Schema>;
+
+export const ARGS: Readonly<Record<string, ArgSpec>> = {
+  "score.play": {
+    properties: {
+      ...SCORE_BODY,
       mode: str("append(既定): 予約があればその末尾に切れ目なく続け、なければ今から。replace: 予約を捨てて今から", { enum: ["append", "replace"] }),
       loop: { type: "boolean", description: "true なら、続きの楽譜が来ない限り、この楽譜を切れ目なく繰り返す(エージェントが止まっても演奏が続く)。次の楽譜を送ると、今の回の終わりで切り替わる。既定 false。長さは 0.5 秒以上" },
       ack_prompt: { type: "integer", minimum: 0, description: "このID以下の、人からの指示を「反映済み」にする(この楽譜がその指示を踏まえたものだと人に示す)" },
@@ -219,6 +225,33 @@ export const ARGS: Readonly<Record<string, ArgSpec>> = {
     },
     note:
       "自分の演奏が実際にどう鳴ったかを確かめる、人やシーケンサの演奏に合わせる、のに使う。メーターのモジュールは要らない。messages の bytes はノートオン [144+声, ノート番号, 強さ] かノートオフ [128+声, ノート番号, 0]、module は鳴らしたモジュール(MIDI-CV かシーケンサ)、t は音声側の時刻(秒)で now と同じ時計。audio は最終出力の直近 0.3 秒の peak・rms([左, 右]。1.0 がフルスケール)と low・mid・high(200 Hz と 2 kHz で分けた実効値)。音声が動作中でなければ null。",
+  },
+  "layer.set": {
+    properties: {
+      name: str("層の名前。同じ名前なら、その層を変える", { pattern: MODULE_ID }),
+      ...SCORE_BODY,
+      level: { type: "number", minimum: 0, maximum: 1, description: "層の音量。新しい層の既定は 1" },
+      fade: { type: "number", minimum: 0, maximum: 600, description: "音量が変わるのにかける時間(いつも秒)。新しい層では、無音から上がる。既定 0" },
+      fader: {
+        type: "object",
+        description: "音量を受け持つパラメータ(例: 卓 MOD-MIX-002 の level[1])。level × パッチの値へ動かす。のばしたままの音もフェードできる。省略すると、level を音符の強さに掛ける(次の音から効く)",
+        properties: { module_id: str("モジュールID"), param: str("パラメータ名") },
+        required: ["module_id", "param"],
+        additionalProperties: false,
+      },
+      sync: { type: "number", exclusiveMinimum: 0, description: "始まりを、演奏の先頭から数えてこの長さの倍数の位置に合わせる(単位は t と同じ)。拍をそろえる曲で使う。省略時はすぐに" },
+      start: str("中身を変えるとき。next(既定): 今の回の終わりで切り替える。now: 鳴っている音を離して今から", { enum: ["next", "now"] }),
+      ack_prompt: { type: "integer", minimum: 0, description: "このID以下の、人からの指示を「反映済み」にする" },
+    },
+    required: ["name"],
+    note:
+      "ドローン・アンビエント・ミニマルのように、止めるまで鳴り続ける音楽に使う。層ごとに長さを変える(例: 17 秒、23 秒、31 秒)と、重なり方がずれ続け、同じ形になかなか戻らない。層ごとに ch(MIDI-CV)を分ける。音は length より長くのばしてもよい(次の回と重なる)。notes を [] にして params と length だけを書けば、音色だけをゆっくり動かす層になる。notes を省くと、音量だけを変える。score_play とは独立に、同時に鳴る。止めるのは layer_remove か score_stop。",
+  },
+  "layer.remove": {
+    properties: {
+      name: str("層の名前。省略するとすべての層", { pattern: MODULE_ID }),
+      fade: { type: "number", minimum: 0, maximum: 600, description: "音量を下げてから消すまでの秒。既定 0(すぐに離す)" },
+    },
   },
   "score.stop": { properties: {} },
   "score.get_status": { properties: {} },

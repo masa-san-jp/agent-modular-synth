@@ -86,6 +86,8 @@ export type ScheduledEvent =
       live?: true;
       /** 繰り返しの回の印(まだ始まっていない回だけを取り消すのに使う)。 */
       tag?: number;
+      /** 層(CMD-38)の音: 同じチャンネル・同じ高さの音が重なっている間は、数えて、最後の 1 つが終わるまで離さない。 */
+      hold?: true;
     }
   | {
       at: number;
@@ -281,6 +283,8 @@ export interface PerformanceEntry {
   score: Record<string, unknown>;
   /** 前の楽譜の後に、パッチが変わっていたか(再演奏は、演奏を始めた時点のパッチで行う)。 */
   patch_changed?: true;
+  /** 層(CMD-38)の名前。層の楽譜は、少しずつ区切って載り、ほかの楽譜と時間が重なる。 */
+  layer?: string;
 }
 
 export interface PerformanceRecord {
@@ -338,7 +342,7 @@ export class Performance {
 
   /** 予約の末尾のサンプル時刻(なければ null)。 */
   get endSample(): number | null {
-    return this.queue.length > 0 ? this.queue[this.queue.length - 1]!.endSample : null;
+    return this.queue.length > 0 ? this.queue.reduce((a, s) => Math.max(a, s.endSample), 0) : null;
   }
 
   get queuedNotes(): number {
@@ -407,9 +411,23 @@ export class Performance {
   }
 
   /** 楽譜を記録する。記録中の演奏がなければ、ここから新しい演奏が始まる。 */
-  recordScore(actor: ActorInfo, score: Record<string, unknown>, start: number, end: number, fs: number, patch: Patch, revision: number, replayOf?: string, repeat = false): void {
+  recordScore(actor: ActorInfo, score: Record<string, unknown>, start: number, end: number, fs: number, patch: Patch, revision: number, replayOf?: string, repeat = false, layer?: string): void {
     const chars = JSON.stringify(score).length;
     let part = 1;
+    const previous = this.parting[this.parting.length - 1];
+    if (this.rec && start < this.rec.base) {
+      // 層は、先に予約された楽譜より前に始まることがある
+      if (previous) {
+        previous.record.entries.push({ at: Math.max(0, (start - previous.base) / fs), actor, score, ...(layer !== undefined ? { layer } : {}) });
+        this.closedRecs.push({ id: previous.id, record: previous.record, closed: false });
+        return;
+      }
+      const shift = (this.rec.base - start) / fs;
+      for (const e of this.rec.record.entries) e.at += shift;
+      for (const p of this.rec.record.prompts) p.at += shift;
+      this.rec.base = start;
+      this.startBase = start;
+    }
     if (this.rec && ((start - this.rec.base) / fs >= SCORE_LIMITS.splitSeconds || this.rec.chars + chars > SCORE_LIMITS.splitChars)) {
       // 長い演奏: ここで区切り、続きを新しい演奏データにする。前の部分は、鳴り終わったら閉じる
       const { id, record, base, dirty, end: last } = this.rec;
@@ -445,7 +463,7 @@ export class Performance {
       };
     }
     const r = this.rec;
-    const entry: PerformanceEntry = { at: (start - r.base) / fs, actor, score };
+    const entry: PerformanceEntry = { at: (start - r.base) / fs, actor, score, ...(layer !== undefined ? { layer } : {}) };
     if (revision !== r.revision) {
       entry.patch_changed = true;
       r.revision = revision;
@@ -510,9 +528,9 @@ export class Performance {
    * タブを閉じる・再読込するときに、記録中の演奏を閉じる(DEC-024)。演奏し終えて続きを待っている間なら `finished`、
    * 演奏中なら `audio_stopped`(タブを閉じると音声も止まる)。閉じたら true。
    */
-  closeOnExit(now: number): boolean {
+  closeOnExit(now: number, layered = false): boolean {
     if (!this.rec) return false;
-    this.closeRecord(this.queue.length > 0 ? "audio_stopped" : "finished", now);
+    this.closeRecord(this.queue.length > 0 || layered ? "audio_stopped" : "finished", now);
     return true;
   }
 

@@ -50,6 +50,26 @@ async function main() {
     await sleep(3000);
     assert.equal(synth("score.get_status").playing, false);
     ok("--loop で鳴り続け、繰り返しなしの楽譜を送ると終わる");
+    // 環境的な音楽の例: 層を重ねると、エージェントが何もしなくても鳴り続ける。1 つずつ消せる
+    for (const song of ["drone", "ambient", "minimal-techno"]) {
+      synth("score.stop");
+      synth("patch.new");
+      synth("batch", "--ops", `@demo/endless/${song}.patch-ops.json`);
+      synth("layers", `demo/endless/${song}.layers.json`);
+      const count = synth("score.get_status").layers.length;
+      let peak = 0;
+      for (let i = 0; i < 24 && peak < 0.01; i++) {
+        await sleep(500);
+        peak = Math.max(...synth("output.read").audio.peak);
+      }
+      assert.ok(peak >= 0.01, `${song}: peak ${peak}`);
+      const first = synth("score.get_status").layers[0].name;
+      synth("layer.remove", "--name", first, "--fade", "0.5");
+      await sleep(1200);
+      const st = synth("score.get_status");
+      assert.ok(st.playing && st.layers.length === count - 1, JSON.stringify(st));
+    }
+    ok("ドローン・アンビエント・ミニマルテクノの例が、層で鳴る");
     synth("score.stop");
     await sleep(300);
     const { name } = synth("performance.list").performances.at(-1); // 最初の演奏(例の曲)

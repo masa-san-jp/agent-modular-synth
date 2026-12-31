@@ -31,7 +31,7 @@ export type ToWorklet =
   | { type: "schedule"; events: ScheduledEvent[] }
   /** 予約をすべて捨て、鳴っている音を止める。`keepLive` が true なら、楽譜の分だけ(midi.send の予約は残す)。 */
   | { type: "clear_schedule"; keepLive?: true }
-  /** 繰り返しの、まだ始まっていない回の予約だけを取り消す。 */
+  /** その印の予約だけを取り消す(繰り返しの、まだ始まっていない回。層の音は、鳴っていれば離す)。 */
   | { type: "cancel_tag"; tag: number }
   /** 演奏入力(画面鍵盤・Web MIDI)。全ての MIDI-CV モジュールへ渡す。コマンド・履歴の対象外(DEC-008)。 */
   | { type: "midi"; bytes: number[] };
