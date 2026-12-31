@@ -144,11 +144,12 @@ export const ARGS: Readonly<Record<string, ArgSpec>> = {
       length: { type: "number", exclusiveMinimum: 0, description: "楽譜の長さ(単位は t と同じ)。次の楽譜はこの後に続く。省略時は最後の音符の終わり。小節の区切りに合わせると、続きがずれない" },
       tempo_bpm: { type: "number", minimum: 20, maximum: 1000, description: "指定すると t・dur・length の単位が拍になる。省略時は秒" },
       mode: str("append(既定): 予約があればその末尾に切れ目なく続け、なければ今から。replace: 予約を捨てて今から", { enum: ["append", "replace"] }),
+      loop: { type: "boolean", description: "true なら、続きの楽譜が来ない限り、この楽譜を切れ目なく繰り返す(エージェントが止まっても演奏が続く)。次の楽譜を送ると、今の回の終わりで切り替わる。既定 false。長さは 0.5 秒以上" },
       ack_prompt: { type: "integer", minimum: 0, description: "このID以下の、人からの指示を「反映済み」にする(この楽譜がその指示を踏まえたものだと人に示す)" },
     },
     required: ["notes"],
     note:
-      "演奏を続けるには: 応答の remaining(予約の末尾までの秒)が尽きる前に、次の楽譜を送る。送る前に score_get_status(またはこの応答)の prompts で acked:false の指示を読み、踏まえた楽譜に ack_prompt を付ける。音が出るには、パッチに MIDI-CV(MOD-IO-002)があり、人が音声を開始している必要がある。",
+      "エンドレスに演奏するには: 毎回 loop:true を付ける(止めるのは score_stop。曲を終えるときは loop なしの楽譜を送る)。演奏を続けるには: 応答の remaining(予約の末尾までの秒)が尽きる前に、次の楽譜を送る。送る前に score_get_status(またはこの応答)の prompts で acked:false の指示を読み、踏まえた楽譜に ack_prompt を付ける。音が出るには、パッチに MIDI-CV(MOD-IO-002)があり、人が音声を開始している必要がある。",
   },
   "performance.list": { properties: {} },
   "performance.read": {

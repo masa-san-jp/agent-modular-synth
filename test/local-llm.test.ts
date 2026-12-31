@@ -353,6 +353,36 @@ test("全体の流れ: 楽譜を送る → 残りが少なくなったら起こ�
   assert.ok(logs.some((l) => l.startsWith("[終了]")));
 });
 
+test("VER-A-013f --endless: 楽譜に loop が付き、[END] でも LLM の失敗でも終わらない。止める合図で止まる", async () => {
+  let left = 0;
+  const plays: Obj[] = [];
+  const send: CommandSender = async (command, args) => {
+    if (command === "score.play") {
+      plays.push(args);
+      left = 10;
+    }
+    return { ok: true, audio_state: "running", result: { playing: plays.length > 0, remaining: left, prompts: [] } };
+  };
+  const ac = new AbortController();
+  let chats = 0;
+  const llm: LlmClient = {
+    describe: "fake",
+    async chat() {
+      chats++;
+      if (chats === 3) throw new Error("LLM が落ちた");
+      if (chats > 12) ac.abort();
+      return chats % 2 === 1 ? { content: "", toolCalls: [{ id: `c${chats}`, name: "score_play", arguments: { notes: [{ t: 0, dur: 1, note: 60 }], length: 10 } }] } : { content: END_MARK, toolCalls: [] };
+    },
+  };
+  const slept: number[] = [];
+  const logs: string[] = [];
+  const r = await run({ llm, send, goal: "g", endless: true, signal: ac.signal, log: (l) => logs.push(l), sleep: async (ms) => { slept.push(ms); left = left > 1 ? left - ms / 1000 : 10; } });
+  assert.equal(r.stoppedBy, "signal");
+  assert.equal(r.ended, false);
+  assert.ok(plays.length >= 4 && plays.every((p) => p.loop === true), `${plays.length}`);
+  assert.ok(slept.includes(10000) && logs.some((l) => l.includes("LLM が落ちた")));
+});
+
 test("全体の流れ: 止める合図で止まる。音声が止まっている間は起こさず、動き出したら起こす", async () => {
   let audio = "stopped";
   let polls = 0;

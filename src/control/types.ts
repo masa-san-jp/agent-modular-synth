@@ -198,6 +198,8 @@ export interface PerformanceStatus {
   /** 予約の末尾までの残り時間 [秒](なければ 0)。次の楽譜は、これが尽きる前に送る。 */
   remaining: number;
   scores: { score_id: number; actor: ActorInfo; starts_in: number; ends_in: number; notes: number }[];
+  /** 続きが来なければ繰り返す楽譜(`repeats` は、これまでに繰り返した回数)。なければ null。 */
+  loop: { score_id: number; repeats: number } | null;
   /** 人からの指示(新しいものが後)。`acked` は、エージェントがその指示を踏まえた楽譜を送ったか。 */
   prompts: { id: number; text: string; acked: boolean }[];
   /**

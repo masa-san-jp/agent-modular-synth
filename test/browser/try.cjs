@@ -38,9 +38,21 @@ async function main() {
     assert.deepEqual(started("chord_midi").slice(0, 4).sort((x, y) => x - y), [48, 55, 60, 64]);
     assert.deepEqual(started("lead_midi").slice(0, 2), [72, 76]);
     ok(`例の曲の和音とメロディが鳴り、output.read で読める (peak=${live.audio.peak[0].toFixed(3)})`);
+    // エンドレス: 短い楽譜を繰り返し、エージェントが何もしなくても鳴り続ける
+    const short = '[{"t":0,"dur":0.3,"note":60},{"t":0.5,"dur":0.3,"note":64}]';
+    synth("score.play", "--mode", "replace", "--length", "1", "--notes", short, "--loop");
+    await sleep(4500);
+    const loop = synth("score.get_status");
+    assert.ok(loop.playing && loop.loop.repeats >= 3, JSON.stringify(loop));
+    const waited = JSON.parse(execFileSync(process.execPath, ["dist/src/cli/main.js", "wait"], { cwd: root, env, encoding: "utf8" }));
+    assert.equal(waited.reason, "remaining");
+    synth("score.play", "--length", "1", "--notes", short); // 繰り返しなし: 弾き終わって終わる
+    await sleep(3000);
+    assert.equal(synth("score.get_status").playing, false);
+    ok("--loop で鳴り続け、繰り返しなしの楽譜を送ると終わる");
     synth("score.stop");
     await sleep(300);
-    const { name } = synth("performance.list").performances[0];
+    const { name } = synth("performance.list").performances.at(-1); // 最初の演奏(例の曲)
     let r = synth("performance.render", "--name", name, "--tail_seconds", "0");
     for (let i = 0; r.status !== "done"; i++) {
       assert.ok(i < 100 && r.status !== "failed", JSON.stringify(r));

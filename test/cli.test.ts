@@ -121,6 +121,25 @@ test("VER-A-012f listen: 始めた後の人の演奏を、1 行 1 件で出す",
     assert.deepEqual(r.out.trim().split("\n").map((l) => (JSON.parse(l) as Obj).bytes), [[0x90, 60, 100], [0x80, 60, 0]]);
   }));
 
+test("VER-A-013f wait: 予約の残りが少ない・人の新しい指示・停止で戻る。--seconds で一度戻る", async () => {
+  let status: Obj = { playing: true, remaining: 60, prompts: [{ id: 1, text: "a", acked: true }] };
+  await withServer(
+    async ({ env }) => {
+      const wait = async (...a: string[]): Promise<Obj> => JSON.parse((await run(["wait", ...a], env)).out) as Obj;
+      const t = await wait("--seconds", "0.2");
+      assert.deepEqual([t.reason, t.remaining], ["timeout", 60]);
+      const p = wait();
+      setTimeout(() => (status = { ...status, prompts: [{ id: 2, text: "静かに", acked: false }] }), 700);
+      assert.equal((await p).reason, "prompt");
+      status = { playing: true, remaining: 8, prompts: [] };
+      assert.equal((await wait()).reason, "remaining");
+      status = { playing: false, remaining: 0, prompts: [] };
+      assert.equal((await wait()).reason, "not_playing");
+    },
+    (req) => (req.command === "score.get_status" ? { v: 1, ok: true, audio_state: "running", result: status } : undefined),
+  );
+});
+
 test("標準 MIDI ファイル: テンポの変化、ランニングステータス、複数のトラック、SysEx の読み飛ばし", () => {
   const chunk = (name: string, b: number[]) => [...Buffer.from(name), 0, 0, 0, b.length, ...b];
   const file = Uint8Array.from([

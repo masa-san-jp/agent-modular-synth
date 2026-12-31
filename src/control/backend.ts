@@ -191,12 +191,18 @@ export class EngineBackend implements AudioBackend {
   scheduleMidi(events: readonly MidiEventAt[]): void {
     if (events.length === 0) return;
     const rest = this.schedule.slice(this.scheduleHead);
-    const add: MidiEventAt[] = events.map((e) => ("bytes" in e ? { at: e.at, bytes: [...e.bytes], ...(e.live ? { live: true as const } : {}) } : { at: e.at, param: { ...e.param } }));
+    const add: MidiEventAt[] = events.map((e) => ("bytes" in e ? { at: e.at, bytes: [...e.bytes], ...(e.live ? { live: true as const } : {}), ...(e.tag !== undefined ? { tag: e.tag } : {}) } : { at: e.at, param: { ...e.param }, ...(e.tag !== undefined ? { tag: e.tag } : {}) }));
     // 既存の予約の末尾より後なら、後ろへ足すだけ(続きの楽譜はこの形)。そうでなければ並べ直す(同じ時刻は先に予約した方が先)
     const sorted = rest.length === 0 || add[0]!.at >= rest[rest.length - 1]!.at;
     // すぐに送る MIDI(CC の連続など)は、すべての予約より前: 並べ直さない(音声の処理の中なので、長い楽譜の間も軽く済ませる)
     const first = !sorted && add[add.length - 1]!.at < rest[0]!.at;
     this.schedule = sorted ? rest.concat(add) : first ? add.concat(rest) : rest.concat(add).sort((x, y) => x.at - y.at);
+    this.scheduleHead = 0;
+  }
+
+  /** 繰り返しの、まだ始まっていない回の予約だけを取り消す。 */
+  cancelTag(tag: number): void {
+    this.schedule = this.schedule.slice(this.scheduleHead).filter((e) => e.tag !== tag);
     this.scheduleHead = 0;
   }
 

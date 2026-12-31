@@ -27,6 +27,15 @@ export const SCORE_LIMITS = {
   idleCloseSeconds: 30,
   /** あらかじめ決める演奏の長さの上限 [秒]。 */
   planMaxSeconds: 24 * 3600,
+  /** 繰り返す楽譜の長さの下限 [秒]。 */
+  loopMinSeconds: 0.5,
+  /** 予約の残りがこの時間 [秒] を切ったら、繰り返しの次の回を予約する。 */
+  loopAheadSeconds: 2,
+  /** 演奏データを区切る長さ [秒](楽譜 1 つの長さの上限を足しても、書き出せる長さに収まる)と、大きさ [文字]。 */
+  splitSeconds: 1200,
+  splitChars: 2_000_000,
+  /** 繰り返しの間、演奏データを書き直す間隔 [秒]。 */
+  repeatSaveSeconds: 30,
   tempoMin: 20,
   tempoMax: 1000,
 } as const;
@@ -62,6 +71,8 @@ export interface ParsedScore {
   params: ScoreParam[];
   lengthSeconds: number;
   mode: "append" | "replace";
+  /** 続きが来なければ、この楽譜を繰り返す。 */
+  loop: boolean;
   ackPrompt: number | null;
 }
 
@@ -73,9 +84,12 @@ export type ScheduledEvent =
       bytes: number[];
       /** 楽譜ではなく midi.send で送られたもの(CMD-35)。楽譜の終わり・置き換えでは捨てない。 */
       live?: true;
+      /** 繰り返しの回の印(まだ始まっていない回だけを取り消すのに使う)。 */
+      tag?: number;
     }
   | {
       at: number;
+      tag?: number;
       param: { module: string; name: string; value: number; /** 0 なら切り替え。正なら、このサンプル数をかけて直線で動かす。 */ ramp: number };
     };
 /** 以前の名前(演奏入力だけだった頃)。 */
@@ -96,7 +110,7 @@ function isObj(v: unknown): v is Args {
 /** score.play の引数を検査して、秒の単位の楽譜にする。検査の順: ERR-003(形・型)→ ERR-106(数)→ ERR-123(値の範囲)。 */
 export function parseScore(a: Args): ParsedScore {
   for (const k of Object.keys(a)) {
-    if (!["notes", "params", "length", "tempo_bpm", "mode", "ack_prompt"].includes(k)) throw bad(k, "unknown_key", `未知の引数 ${k}`);
+    if (!["notes", "params", "length", "tempo_bpm", "mode", "loop", "ack_prompt"].includes(k)) throw bad(k, "unknown_key", `未知の引数 ${k}`);
   }
   if (!("notes" in a)) throw bad("notes", "missing");
   const raw = a.notes;
@@ -117,6 +131,8 @@ export function parseScore(a: Args): ParsedScore {
     if (a.mode !== "append" && a.mode !== "replace") throw bad("mode", typeof a.mode === "string" ? "unknown_value" : "type", 'mode は "append" か "replace"');
     mode = a.mode;
   }
+  if ("loop" in a && typeof a.loop !== "boolean") throw bad("loop", "type");
+  const loop = a.loop === true;
   let ackPrompt: number | null = null;
   if ("ack_prompt" in a) {
     ackPrompt = int(a.ack_prompt, "ack_prompt");
@@ -200,7 +216,10 @@ export function parseScore(a: Args): ParsedScore {
       throw new CommandError("ERR-123", `length は 0 より大きく、最後の音符の開始(${min})以上、${maxUnits} 以下`, { arg: "length", value: length, min, max: maxUnits });
     }
   }
-  return { notes, params, lengthSeconds: length * beat, mode, ackPrompt };
+  if (loop && length * beat < SCORE_LIMITS.loopMinSeconds) {
+    throw new CommandError("ERR-123", `繰り返す楽譜の長さは ${SCORE_LIMITS.loopMinSeconds} 秒以上`, { arg: "length", value: length, min: SCORE_LIMITS.loopMinSeconds / beat, max: maxUnits });
+  }
+  return { notes, params, lengthSeconds: length * beat, mode, loop, ackPrompt };
 }
 
 /** 検査を通った、パラメータの変化(値は数値)。 */
@@ -238,6 +257,8 @@ export interface QueuedScore {
   startSample: number;
   endSample: number;
   notes: number;
+  /** 繰り返しの回の印。繰り返しでなければ、ない。 */
+  tag?: number;
 }
 
 export interface Prompt {
@@ -250,7 +271,7 @@ export interface Prompt {
 /** 演奏データ(data-contract §15)。演奏した楽譜を、再演奏できる形で残す。時刻(started_at など)と名前は、保存する側が付ける。 */
 export const PERFORMANCE_FORMAT = "modular-synth-performance";
 export const PERFORMANCE_SCHEMA_VERSION = 1;
-export type PerformanceEnd = "finished" | "stopped" | "panic" | "audio_stopped" | "replaced";
+export type PerformanceEnd = "finished" | "stopped" | "panic" | "audio_stopped" | "replaced" | "continued";
 
 export interface PerformanceEntry {
   /** 演奏の先頭(最初の楽譜の開始)から数えた、この楽譜の開始位置 [秒]。 */
@@ -275,6 +296,8 @@ export interface PerformanceRecord {
   length_seconds: number;
   /** あらかじめ決めた演奏の長さ [秒]。決めていなければ null(止めるまで続ける)。 */
   plan: { duration_seconds: number | null };
+  /** 長い演奏を区切ったうちの何番目か(2 から。最初のものには付けない)。 */
+  part?: number;
   /** 再演奏のとき、元の演奏データの名前。 */
   replay_of?: string;
   /** 演奏を始めた時点のパッチ。 */
@@ -322,10 +345,16 @@ export class Performance {
     return this.queue.reduce((a, s) => a + s.notes, 0);
   }
 
-  add(actor: ActorInfo, startSample: number, endSample: number, notes: number): QueuedScore {
-    const s: QueuedScore = { id: this.nextScore++, actor, startSample, endSample, notes };
+  /** `repeat` は繰り返しの回(元の楽譜の番号と、回の印)。 */
+  add(actor: ActorInfo, startSample: number, endSample: number, notes: number, repeat?: { id: number; tag: number }): QueuedScore {
+    const s: QueuedScore = { id: repeat?.id ?? this.nextScore++, actor, startSample, endSample, notes, ...(repeat ? { tag: repeat.tag } : {}) };
     this.queue.push(s);
     return s;
+  }
+
+  /** 繰り返しの回を 1 つ取り消す。 */
+  removeRepeat(tag: number): void {
+    this.queue = this.queue.filter((s) => s.tag !== tag);
   }
 
   /** 予約をすべて捨てる。捨てたものがあれば true。 */
@@ -362,7 +391,11 @@ export class Performance {
 
   // ---- 演奏データ(演奏した楽譜の記録) ----
 
-  private rec: { id: number; record: PerformanceRecord; base: number; revision: number; dirty: boolean; end: number } | null = null;
+  private rec: { id: number; record: PerformanceRecord; base: number; revision: number; dirty: boolean; end: number; chars: number; savedAt: number } | null = null;
+  /** 区切った後の、まだ演奏し終えていない前の部分。 */
+  private parting: { id: number; record: PerformanceRecord; base: number; end: number }[] = [];
+  /** 演奏の先頭(区切っても変わらない)。 */
+  private startBase: number | null = null;
   private recId = 0;
   private closedRecs: PerformanceUpdate[] = [];
   /** あらかじめ決めた演奏の長さ [秒]。null は「止めるまで続ける」。 */
@@ -370,18 +403,32 @@ export class Performance {
 
   /** 記録中の演奏の、先頭のサンプル時刻(なければ null)。 */
   get recordBase(): number | null {
-    return this.rec ? this.rec.base : null;
+    return this.startBase;
   }
 
   /** 楽譜を記録する。記録中の演奏がなければ、ここから新しい演奏が始まる。 */
-  recordScore(actor: ActorInfo, score: Record<string, unknown>, start: number, end: number, fs: number, patch: Patch, revision: number, replayOf?: string): void {
+  recordScore(actor: ActorInfo, score: Record<string, unknown>, start: number, end: number, fs: number, patch: Patch, revision: number, replayOf?: string, repeat = false): void {
+    const chars = JSON.stringify(score).length;
+    let part = 1;
+    if (this.rec && ((start - this.rec.base) / fs >= SCORE_LIMITS.splitSeconds || this.rec.chars + chars > SCORE_LIMITS.splitChars)) {
+      // 長い演奏: ここで区切り、続きを新しい演奏データにする。前の部分は、鳴り終わったら閉じる
+      const { id, record, base, dirty, end: last } = this.rec;
+      record.length_seconds = (start - base) / fs; // 続きの先頭まで
+      part = (record.part ?? 1) + 1;
+      this.parting.push({ id, record, base, end: start });
+      if (dirty || last !== start) this.closedRecs.push({ id, record, closed: false });
+      this.rec = null;
+    }
     if (!this.rec) {
+      if (part === 1) this.startBase = start;
       this.rec = {
         id: ++this.recId,
         base: start,
         revision,
         dirty: true,
         end,
+        chars: 0,
+        savedAt: start,
         record: {
           format: PERFORMANCE_FORMAT,
           schema_version: PERFORMANCE_SCHEMA_VERSION,
@@ -389,6 +436,7 @@ export class Performance {
           fs,
           length_seconds: 0,
           plan: { duration_seconds: this.planSeconds },
+          ...(part > 1 ? { part } : {}),
           ...(replayOf !== undefined ? { replay_of: replayOf } : {}),
           patch,
           entries: [],
@@ -406,7 +454,20 @@ export class Performance {
     r.end = Math.max(r.end, end);
     r.record.length_seconds = (r.end - r.base) / fs;
     r.record.plan = { duration_seconds: this.planSeconds };
+    r.chars += chars;
+    // 繰り返しのたびに全体を書き直さない(閉じるときには必ず書く)
+    if (repeat && (start - r.savedAt) / fs < SCORE_LIMITS.repeatSaveSeconds) return;
+    r.savedAt = start;
     r.dirty = true;
+  }
+
+  /** 区切った前の部分のうち、鳴り終わったものを閉じる。 */
+  closeParts(now: number): void {
+    while (this.parting.length > 0 && this.parting[0]!.end <= now) {
+      const p = this.parting.shift()!;
+      p.record.ended_by = "continued";
+      this.closedRecs.push({ id: p.id, record: p.record, closed: true });
+    }
   }
 
   recordPrompt(id: number, text: string, now: number): void {
@@ -418,6 +479,15 @@ export class Performance {
 
   /** 記録中の演奏を閉じる(止めた、緊急停止、置き換え、演奏し終えて次が来なかった)。 */
   closeRecord(reason: PerformanceEnd, now: number): void {
+    this.closeParts(now);
+    for (const p of this.parting) {
+      // 区切った部分が鳴っている間に止まった
+      p.record.ended_by = reason;
+      p.record.length_seconds = Math.max(0, Math.min(p.record.length_seconds, (now - p.base) / p.record.fs));
+      this.closedRecs.push({ id: p.id, record: p.record, closed: true });
+    }
+    this.parting = [];
+    this.startBase = null;
     const r = this.rec;
     if (!r) return;
     r.record.ended_by = reason;

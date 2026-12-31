@@ -41,4 +41,7 @@ node dist/src/cli/main.js <コマンド> [--引数 値 ...]
 | `synth play-midi 曲.mid --raw` | CC・ピッチベンドも含めてそのまま送る(10000 件・900 秒まで。演奏データには残らない) |
 | `synth export-midi <演奏データの名前> 出力.mid` | 演奏データの音符を標準 MIDI ファイルにする(パラメータの変化は入らない) |
 
+## エンドレスに演奏する
+`synth score.play --json @曲.json --loop` で、次の楽譜が来るまで繰り返す。`synth wait` は、続きを書く時(予約の残りが `--remaining` 秒以下(既定 10)、人の新しい指示、停止)まで待って、状態と理由(`reason`)を返す。`--seconds`(既定 90)で一度戻る。止めるのは `synth score.stop`。
+
 - 鳴り続けたら `synth score.stop`。すべて止めるなら `synth engine.panic`(解除は人だけ)。

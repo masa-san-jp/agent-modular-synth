@@ -123,6 +123,8 @@ export interface AudioBackend {
   scheduleMidi?(events: MidiEventAt[]): void;
   /** 予約をすべて捨て、鳴っている音を止める(捨てた予約のうちノートオフだけは、その場で処理する)。`keepLive` なら楽譜の分だけ(midi.send の予約は残す)。 */
   clearSchedule?(keepLive?: true): void;
+  /** 繰り返しの、まだ始まっていない回の予約だけを取り消す。 */
+  cancelTag?(tag: number): void;
   /** シンセが出しているもの(output.read)。 */
   outputRead?(since: number | null, limit: number): OutputReading;
 }
@@ -283,6 +285,9 @@ export class RecordingBackend implements AudioBackend {
   }
   scheduleMidi(events: MidiEventAt[]): void {
     this.rec("scheduleMidi", events);
+  }
+  cancelTag(tag: number): void {
+    this.rec("cancelTag", tag);
   }
   clearSchedule(keepLive?: true): void {
     this.rec("clearSchedule", ...(keepLive ? [keepLive] : []));
@@ -701,6 +706,9 @@ export class Session {
   private backendDirty = false;
   /** 演奏の状態(予約済みの楽譜、人からの指示)。パッチ・リビジョン・履歴とは別。 */
   private readonly perf = new Performance();
+  /** 繰り返している楽譜。`next` は、予約したがまだ始まっていない回(演奏データには、始まってから載せる)。 */
+  private loop: { id: number; actor: ActorInfo; raw: Args; score: ParsedScore; checked: CheckedParam[]; repeats: number; next: { tag: number; start: number; end: number }[] } | null = null;
+  private nextTag = 1;
   private readonly midiInputs: () => string[];
   /** 人が弾いた MIDI(CMD-36)。 */
   private readonly midiInput = new SeqLog<MidiInputEntry>();
@@ -769,6 +777,7 @@ export class Session {
    * 閉じたものは takePerformanceUpdates で取り出せる。閉じたら true。
    */
   closePerformanceOnExit(): boolean {
+    this.settleLoop();
     return this.perf.closeOnExit(this.backend.sampleNow?.() ?? this.backend.status().sampleTime);
   }
 
@@ -854,6 +863,7 @@ export class Session {
     }
     // 演奏: 音声が動作中でなくなったら予約を捨てる。最後まで演奏し終えたら知らせる
     if (now.audioState !== "running") {
+      this.loop = null;
       this.perf.closeRecord("audio_stopped", now.sampleTime);
       this.midiPending = [];
       if (this.perf.playing) {
@@ -863,6 +873,8 @@ export class Session {
       }
     } else {
       const sample = this.backend.sampleNow?.() ?? now.sampleTime;
+      if (this.loop && now.fs !== null) this.extendLoop(sample, now.fs);
+      this.perf.closeParts(sample);
       if (this.perf.prune(sample)) {
         // 演奏し終えた: 楽譜が動かしていたパラメータを、パッチの値へ戻す
         this.backend.clearSchedule?.(true);
@@ -1932,6 +1944,8 @@ export class Session {
   private cmdPanic(args: Args, ctx: Ctx): ExecOutput {
     checkKeys(args, []);
     const before = this.backend.status();
+    this.settleLoop();
+    this.loop = null;
     this.backend.panic(); // 緊急停止中でも毎回実行する(§7.1)
     const after = this.backend.status();
     if (!before.panic) ctx.events.push(this.outputEvent(after, ctx.actor, "panic"));
@@ -1953,13 +1967,15 @@ export class Session {
     const now = this.backend.sampleNow?.() ?? s.sampleTime;
     // 読むだけ(予約は捨てない)。終わった楽譜を捨てて「演奏し終えた」を知らせるのは、状態の確認(pollBackend)と score.play だけ。
     // ここで捨てると、通知(EVT-07 finished)と、楽譜が動かしたパラメータの戻しが抜ける
-    const live = this.perf.scores.filter((q) => q.endSample > now);
+    // 繰り返しの、まだ始まっていない回は数えない(続きを送れば、今の回の終わりにつながる)
+    const live = this.perf.scores.filter((q) => q.endSample > now && !(q.tag !== undefined && q.startSample > now));
     const sec = (samples: number): number => Math.max(0, Math.round(((samples - now) / fs) * 1000) / 1000);
     const end = live.length > 0 ? live[live.length - 1]!.endSample : null;
     return {
       playing: live.length > 0,
       remaining: end === null ? 0 : sec(end),
       scores: live.map((q) => ({ score_id: q.id, actor: q.actor, starts_in: sec(q.startSample), ends_in: sec(q.endSample), notes: q.notes })),
+      loop: this.loop ? { score_id: this.loop.id, repeats: this.loop.repeats + this.loop.next.filter((x) => x.start <= now).length } : null,
       prompts: this.perf.prompts,
       plan: {
         duration_seconds: this.perf.planSeconds,
@@ -2000,10 +2016,60 @@ export class Session {
     const end = start + Math.max(1, Math.round(score.lengthSeconds * fs));
     this.backend.scheduleMidi!(scoreEvents(score.notes, start, fs, checked));
     const queued = this.perf.add(actor, start, end, score.notes.length);
-    // 演奏データには、渡された楽譜をそのまま残す(mode と ack_prompt は、演奏の内容ではないので除く)
-    const { mode: _m, ack_prompt: _a, ...kept } = raw;
+    // 演奏データには、渡された楽譜をそのまま残す(mode・loop・ack_prompt は、演奏の内容ではないので除く。繰り返した分は 1 回ずつ載る)
+    const { mode: _m, ack_prompt: _a, loop: _l, ...kept } = raw;
     this.perf.recordScore(clone(actor), clone(kept), start, end, fs, this.exportPatch(), this.rev, replayOf);
     return queued;
+  }
+
+  /** 繰り返しの回のうち、始まったものを演奏データに載せる。 */
+  private settleLoop(now: number = this.backend.sampleNow?.() ?? this.backend.status().sampleTime): void {
+    const l = this.loop;
+    const fs = this.backend.status().fs;
+    if (!l || fs === null) return;
+    while (l.next.length > 0 && l.next[0]!.start <= now) {
+      const { start, end } = l.next.shift()!;
+      l.repeats++;
+      const { mode: _m, ack_prompt: _a, loop: _l, ...kept } = l.raw;
+      this.perf.recordScore(clone(l.actor), clone(kept), start, end, fs, this.exportPatch(), this.rev, undefined, true);
+    }
+  }
+
+  /** 続きが来ないまま予約の残りが少なくなったら、次の回を切れ目なく予約する。 */
+  private extendLoop(now: number, fs: number): void {
+    const l = this.loop!;
+    this.settleLoop(now);
+    for (;;) {
+      const tail = this.perf.endSample;
+      if (tail !== null && tail - now >= SCORE_LIMITS.loopAheadSeconds * fs) return;
+      // 予約が間に合わなかったとき(タブが長く止まっていた)は、今から続ける
+      const start = Math.max(tail ?? 0, now + Math.round((SCORE_LIMITS.leadSeconds / 2) * fs));
+      const at = tail !== null && tail > now ? tail : start;
+      const end = at + Math.max(1, Math.round(l.score.lengthSeconds * fs));
+      const tag = this.nextTag++;
+      this.backend.scheduleMidi!(scoreEvents(l.score.notes, at, fs, l.checked).map((e) => ({ ...e, tag })));
+      this.perf.add(l.actor, at, end, l.score.notes.length, { id: l.id, tag });
+      l.next.push({ tag, start: at, end });
+    }
+  }
+
+  /** 繰り返しの回を、まだ取り消せるか(すぐ始まる回は、取り消しが間に合わない)。 */
+  private cancellable(start: number, now: number, fs: number): boolean {
+    return this.backend.cancelTag !== undefined && start - now > SCORE_LIMITS.leadSeconds * fs;
+  }
+
+  /** 続きが来た: まだ始まっていない回を取り消す。すぐ始まる回は、もう間に合わないので残す。 */
+  private endLoop(now: number, fs: number): void {
+    const l = this.loop;
+    if (!l) return;
+    this.settleLoop(now);
+    const { mode: _m, ack_prompt: _a, loop: _l, ...kept } = l.raw;
+    for (const r of l.next) {
+      if (this.cancellable(r.start, now, fs)) {
+        this.backend.cancelTag!(r.tag);
+        this.perf.removeRepeat(r.tag);
+      } else this.perf.recordScore(clone(l.actor), clone(kept), r.start, r.end, fs, this.exportPatch(), this.rev, undefined, true);
+    }
   }
 
   private cmdScorePlay(args: Args, ctx: Ctx): ExecOutput {
@@ -2018,7 +2084,9 @@ export class Session {
     const replace = score.mode === "replace";
     // 開始: 予約があれば、その末尾に切れ目なく続ける。なければ(または置き換えなら)、少しの余裕を置いて今から
     const earliest = now + Math.round(SCORE_LIMITS.leadSeconds * fs);
-    const tail = replace ? null : this.perf.endSample;
+    // 繰り返しの、まだ始まっていない回は取り消すので、末尾は「今の回」の終わり
+    const kept = this.perf.scores.filter((q) => q.tag === undefined || !this.cancellable(q.startSample, now, fs));
+    const tail = replace || kept.length === 0 ? null : kept[kept.length - 1]!.endSample;
     const start = tail !== null && tail > earliest ? tail : earliest;
     const end = start + Math.max(1, Math.round(score.lengthSeconds * fs));
     if (!replace && this.perf.queuedNotes + score.notes.length > SCORE_LIMITS.queuedNotes) {
@@ -2028,12 +2096,16 @@ export class Session {
       throw new CommandError("ERR-106", "予約できる時間の上限", { limit: "score_horizon_seconds", max: SCORE_LIMITS.horizonSeconds });
     }
     // ここから状態を変える
+    if (replace) this.settleLoop(now);
+    else this.endLoop(now, fs);
+    this.loop = null;
     if (replace) {
       this.backend.clearSchedule!(true);
       this.perf.clear();
       this.perf.closeRecord("replaced", now); // 置き換えは、新しい演奏の始まり(演奏データも分ける)
     }
     const queued = this.queueScore(ctx.actor, args, score, checked, start, fs);
+    if (score.loop) this.loop = { id: queued.id, actor: clone(ctx.actor), raw: clone(args), score, checked, repeats: 0, next: [] };
     const acked = score.ackPrompt !== null && this.perf.ack(score.ackPrompt);
     ctx.events.push(this.performanceEvent(replace ? "score_replaced" : "score_queued", ctx.actor));
     if (acked) ctx.events.push(this.performanceEvent("prompt_acked", ctx.actor));
@@ -2065,6 +2137,8 @@ export class Session {
         throw err;
       }
     });
+    this.settleLoop(now);
+    this.loop = null;
     this.backend.clearSchedule!(true);
     this.perf.clear();
     this.perf.closeRecord("replaced", now);
@@ -2095,6 +2169,8 @@ export class Session {
 
   private cmdScoreStop(args: Args, ctx: Ctx): ExecOutput {
     checkKeys(args, []);
+    this.settleLoop();
+    this.loop = null;
     this.backend.clearSchedule?.(); // 予約がなくても毎回実行する(鳴り続けている音を止める)
     this.midiPending = [];
     const had = this.perf.clear();

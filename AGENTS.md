@@ -26,9 +26,17 @@
    - 電圧: 音の高さは 1 V で 1 オクターブ(0 V = C4)。ゲートとエンベロープは 0〜10 V。**VCA は 5 V で全開なので、エンベロープは 0.5 倍して(`MOD-UTL-001` の `gain` 0.5)つなぐ。**
    - `output.read` の `audio` はマスター音量(始めは -20 dB)の後の値。peak が 0.03〜0.1 なら普通の大きさで、0 なら鳴っていない。
    - 曲調ごとの目安は [docs/sound-design-by-style.md](docs/sound-design-by-style.md)、大きい曲の実例は `demo/`。
-5. 続ける・止める・音声ファイルにする
-   - 続けるには、応答の `remaining`(秒)が尽きる前に次の `score.play` を送る。止めるのは `synth score.stop`。
-   - 音声ファイル: `synth performance.list` で名前を見て、`synth performance.render --name <名前>`(もう一度呼ぶと進み具合。`done` になったら `path`)。
+5. **エンドレスに演奏する**: 楽譜に `loop` を付けると、次の楽譜が来るまで切れ目なく繰り返す。**エージェントが作業を終えても鳴り続ける。**
+   ```
+   synth score.play --json @demo/first-song.score.json --loop
+   synth wait                              # 続きを書く時まで待つ(残り 10 秒以下、人の新しい指示、停止。90 秒で一度戻る)
+   synth score.play --json @next.json --loop   # 今の回の終わりで切り替わる。wait と score.play を繰り返せば、変化し続ける
+   ```
+   - 終わらせるには、`--loop` なしの楽譜を送る(それを弾いて終わる)か、`synth score.stop`。
+   - 一人で変化させ続けるなら、手元の LLM に任せる方法もある: `npm run agent:local -- --endless "目標"`([docs/local-llm-agent.md](docs/local-llm-agent.md))。
+6. 続ける・止める・音声ファイルにする
+   - 繰り返しなしで続けるには、応答の `remaining`(秒)が尽きる前に次の `score.play` を送る。止めるのは `synth score.stop`。
+   - 音声ファイル: `synth performance.list` で名前を見て、`synth performance.render --name <名前>`(もう一度呼ぶと進み具合。`done` になったら `path`)。長い演奏は 20 分ごとに別の演奏データになる。
    - **音を直して弾き直すときは、先に `synth score.stop` で区切る。** 区切らずに 30 秒以内に弾くと、前の演奏の続きとして 1 つにまとまり、書き出しは**最初の演奏を始めた時点のパッチ**の音になる。演奏が終わっていると応答は `"stopped": false` だが、区切りは付いている。
 
 - **保存場所**: パッチ・演奏データ・音声ファイル・トークンは `~/.agent-modular-synth/` に入る(変えるには、サーバーを起動するときに `SYNTH_PATCH_DIR`・`SYNTH_PERFORMANCE_DIR`・`SYNTH_TOKEN_FILE`。最後のものは CLI と MCP にも同じ値を渡す)。

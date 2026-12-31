@@ -87,6 +87,7 @@ export const TOOL_TEXT_EN: Readonly<Record<string, string>> = {
   "score_play.properties.length": "Score length (same unit as t). The next score starts after it. Default: end of the last note. Align to bar lines so continuations stay in time",
   "score_play.properties.tempo_bpm": "If set, t, dur and length are in beats. Default: seconds",
   "score_play.properties.mode": "append (default): continue seamlessly after the queue, or start now if empty. replace: drop the queue and start now",
+  "score_play.properties.loop": "true: repeat this score seamlessly until the next score arrives (the next one takes over at the end of the current pass). Default false",
   "score_play.properties.ack_prompt": "Mark human prompts with ID <= this as followed (shows the human this score reflects them)",
   midi_send:
     "Send raw MIDI to the synth. For music use score_play; use this for CC, pitch bend and instant reactions. Every note-on needs a note-off (same call, later t). score_stop ends hanging notes.",

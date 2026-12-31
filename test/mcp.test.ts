@@ -322,7 +322,7 @@ test("§17 ツール一覧(stdio の子プロセス): 33個。名前はコマン
       engine_get_status: [[], []],
       engine_panic: [[], []],
       output_set_level: [["level_db"], ["level_db"]],
-      score_play: [["notes", "params", "length", "tempo_bpm", "mode", "ack_prompt"], ["notes"]],
+      score_play: [["notes", "params", "length", "tempo_bpm", "mode", "loop", "ack_prompt"], ["notes"]],
       score_stop: [[], []],
       score_get_status: [[], []],
       performance_list: [[], []],
@@ -472,6 +472,9 @@ const SCRIPT: [string, Obj][] = [
   ["score_play", { notes: [], length: 1, params: [{ t: 0, module_id: "nope", param: "cutoff", value: 1 }] }], // ERR-102
   ["score_play", { notes: [{ t: 0, dur: 1, note: 128 }] }], // ERR-123
   ["score_play", { notes: [{ t: 0, dur: 1 }] }], // ERR-003
+  ["score_play", { notes: [{ t: 0, dur: 1, note: 60 }], length: 2, loop: true }], // 繰り返す
+  ["score_play", { notes: [{ t: 0, dur: 0.1, note: 60 }], loop: true }], // ERR-123(短すぎる)
+  ["score_get_status", {}],
   ["score_play", { notes: [], length: 2, mode: "replace", ack_prompt: 0 }], // 休みだけの楽譜で置き換える
   ["score_get_status", {}],
   ["performance_set_plan", { duration_seconds: 120 }],
