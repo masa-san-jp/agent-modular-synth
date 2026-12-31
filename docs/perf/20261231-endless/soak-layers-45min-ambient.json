@@ -1,0 +1,144 @@
+{
+ "song": "ambient",
+ "minutes": 45,
+ "layers": 9,
+ "changes": 45,
+ "notes": 866,
+ "missed": 0,
+ "quietest_peak": 0.002763950824737549,
+ "silent_reads": 0,
+ "audio_clock_ratio": 0.99997,
+ "clip_count": 0,
+ "nonfinite": 0,
+ "counts": [
+  {
+   "name": "pad_d",
+   "played": 139,
+   "expected": 140,
+   "per": 1
+  },
+  {
+   "name": "pad_a",
+   "played": 113,
+   "expected": 113,
+   "per": 1
+  },
+  {
+   "name": "pad_e",
+   "played": 91,
+   "expected": 91,
+   "per": 1
+  },
+  {
+   "name": "pad_fs",
+   "played": 87,
+   "expected": 87,
+   "per": 1
+  },
+  {
+   "name": "pad_b",
+   "played": 73,
+   "expected": 72,
+   "per": 1
+  },
+  {
+   "name": "bell_1",
+   "played": 206,
+   "expected": 205,
+   "per": 2
+  },
+  {
+   "name": "bell_2",
+   "played": 80,
+   "expected": 80,
+   "per": 1
+  },
+  {
+   "name": "sub",
+   "played": 77,
+   "expected": 76,
+   "per": 2
+  },
+  {
+   "name": "drift",
+   "played": 126,
+   "expected": 126,
+   "per": 2
+  }
+ ],
+ "heaps": [
+  {
+   "minute": 0,
+   "heap_mb": 2.7
+  },
+  {
+   "minute": 3.8,
+   "heap_mb": 3.2
+  },
+  {
+   "minute": 7.5,
+   "heap_mb": 3.4
+  },
+  {
+   "minute": 11.3,
+   "heap_mb": 3.1
+  },
+  {
+   "minute": 15.1,
+   "heap_mb": 3.5
+  },
+  {
+   "minute": 18.8,
+   "heap_mb": 3.2
+  },
+  {
+   "minute": 22.6,
+   "heap_mb": 3.5
+  },
+  {
+   "minute": 26.3,
+   "heap_mb": 3.5
+  },
+  {
+   "minute": 30.1,
+   "heap_mb": 3.4
+  },
+  {
+   "minute": 33.8,
+   "heap_mb": 3.4
+  },
+  {
+   "minute": 37.6,
+   "heap_mb": 3.4
+  },
+  {
+   "minute": 41.3,
+   "heap_mb": 3.3
+  }
+ ],
+ "parts": [
+  {
+   "part": 1,
+   "ended_by": "continued",
+   "length_seconds": 1204,
+   "scores": 431,
+   "bytes": 74143
+  },
+  {
+   "part": 2,
+   "ended_by": "continued",
+   "length_seconds": 1201.9,
+   "scores": 428,
+   "bytes": 73691
+  },
+  {
+   "part": 3,
+   "ended_by": "stopped",
+   "length_seconds": 294.8,
+   "scores": 106,
+   "bytes": 23285
+  }
+ ],
+ "page_errors": [],
+ "engine_errors": []
+}
