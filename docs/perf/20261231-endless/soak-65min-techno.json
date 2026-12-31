@@ -1,0 +1,96 @@
+{
+ "minutes": 65,
+ "modules": 42,
+ "replacements": 21,
+ "notes": 71474,
+ "missed": 0,
+ "longest_gap_in_scores": 0.231,
+ "longest_gap_played": 0.231,
+ "silent_reads": 0,
+ "audio_clock_ratio": 0.99999,
+ "clip_count": 0,
+ "nonfinite": 0,
+ "elapsed_seconds": 3900.766,
+ "heaps": [
+  {
+   "minute": 0,
+   "heap_mb": 3
+  },
+  {
+   "minute": 5.4,
+   "heap_mb": 4.1
+  },
+  {
+   "minute": 10.9,
+   "heap_mb": 4.3
+  },
+  {
+   "minute": 16.3,
+   "heap_mb": 5.1
+  },
+  {
+   "minute": 21.7,
+   "heap_mb": 4
+  },
+  {
+   "minute": 27.2,
+   "heap_mb": 4.3
+  },
+  {
+   "minute": 32.6,
+   "heap_mb": 5
+  },
+  {
+   "minute": 38,
+   "heap_mb": 5.4
+  },
+  {
+   "minute": 43.4,
+   "heap_mb": 3.7
+  },
+  {
+   "minute": 48.8,
+   "heap_mb": 4.8
+  },
+  {
+   "minute": 54.3,
+   "heap_mb": 5
+  },
+  {
+   "minute": 59.7,
+   "heap_mb": 6
+  }
+ ],
+ "parts": [
+  {
+   "part": 1,
+   "ended_by": "continued",
+   "length_seconds": 1211.1,
+   "scores": 82,
+   "bytes": 1084120
+  },
+  {
+   "part": 2,
+   "ended_by": "continued",
+   "length_seconds": 1211.1,
+   "scores": 82,
+   "bytes": 1106679
+  },
+  {
+   "part": 3,
+   "ended_by": "continued",
+   "length_seconds": 1211.1,
+   "scores": 82,
+   "bytes": 1149575
+  },
+  {
+   "part": 4,
+   "ended_by": null,
+   "length_seconds": 251.1,
+   "scores": 17,
+   "bytes": 212019
+  }
+ ],
+ "page_errors": [],
+ "engine_errors": []
+}
