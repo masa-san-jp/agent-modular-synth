@@ -114,3 +114,6 @@ python3 tools/validate_specs.py          # モジュール仕様の検査
 python3 tools/build_spec_docs.py         # 仕様の追跡表・仮定一覧・保留一覧の再生成
 python3 tools/validate_product_spec.py   # 製品仕様群の検査(ID参照・網羅・リンク)
 ```
+
+## ライセンス
+[MIT](LICENSE)
