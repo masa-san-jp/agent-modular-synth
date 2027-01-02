@@ -3,15 +3,15 @@
 import type { FromWorklet } from "../audio/messages.js";
 import { WorkletBackend } from "../audio/worklet-backend.js";
 import { buildCatalog } from "../control/catalog.js";
+import { demoOps } from "../view/demo.js";
 import { fillOps } from "../view/fill.js";
 import { Controller } from "../control/controller.js";
 import type { PerformanceJournal, PerformanceJournalEntry } from "../control/controller.js";
 import { parsePatchText, serializePatchDocument } from "../control/patch-doc.js";
 import { Session } from "../control/session.js";
-import type { PatchStore, StoreResult, StoredPatchInfo } from "../control/store.js";
 import type { CommandResponse, Patch } from "../control/types.js";
 import { REGISTRY } from "../modules/registry.js";
-import type { ServerToTab, TabToServer } from "../server/protocol.js";
+import { TabLink } from "../control/tab-link.js";
 import { MidiLink } from "./midi.js";
 import type { MidiState } from "./midi.js";
 import type { MidiSource } from "../control/midi-io.js";
@@ -34,9 +34,6 @@ const PERF_RETRY_MS = 5000;
 const AUTOSAVE_BROKEN_KEY = "modular-synth.autosave.broken.v1";
 /** 編集するタブを1つにするための鍵の名前(Web Locks。同じブラウザ・同じ保存領域の中で1つ)。 */
 const TAB_LOCK_NAME = "modular-synth.tab";
-/** サーバーへ接続し直すまでの待ち時間 [ms](最初 → 最大)。 */
-const RECONNECT_MIN_MS = 1000;
-const RECONNECT_MAX_MS = 5000;
 const AUTOSAVE_DELAY_MS = 1000;
 /** クリップ表示を保持する時間(DEC-011: 1秒)。 */
 const CLIP_HOLD_MS = 1000;
@@ -45,140 +42,13 @@ const CLIP_HOLD_MS = 1000;
 // サーバーとの接続(エージェントの要求の中継、パッチファイルの保存先)
 // ---------------------------------------------------------------------------------------
 
-class ServerLink implements PatchStore {
-  private ws: WebSocket | null = null;
-  private nextId = 1;
-  private waiting = new Map<number, (r: StoreResult<unknown>) => void>();
-  private stopped = false;
-  private retryMs = RECONNECT_MIN_MS;
-  private retryTimer: number | null = null;
-  accepted = false;
-  rejectedReason: string | null = null;
-  onRequest: ((id: number, request: unknown) => void) | null = null;
-  onChange: (() => void) | null = null;
-
-  connect(token: string): void {
-    if (this.stopped) return;
-    const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/tab?token=${encodeURIComponent(token)}`;
-    const ws = new WebSocket(url);
-    this.ws = ws;
-    ws.onmessage = (ev) => {
-      let m: ServerToTab;
-      try {
-        m = JSON.parse(String(ev.data)) as ServerToTab;
-      } catch {
-        return; // 壊れた1通は捨てる
-      }
-      if (m.t === "hello") {
-        this.accepted = m.accepted;
-        this.rejectedReason = m.accepted ? null : (m.reason ?? "rejected");
-        if (m.accepted) this.retryMs = RECONNECT_MIN_MS;
-        this.onChange?.();
-      } else if (m.t === "req") {
-        this.onRequest?.(m.id, m.request);
-      } else if (m.t === "store_res") {
-        const w = this.waiting.get(m.id);
-        this.waiting.delete(m.id);
-        w?.(m.ok ? { ok: true, value: m.value } : { ok: false, error: m.error, ...(m.message ? { message: m.message } : {}) });
-      }
-    };
-    ws.onclose = () => {
-      if (this.ws !== ws) return;
-      this.accepted = false;
-      this.ws = null;
-      for (const w of this.waiting.values()) w({ ok: false, error: "unavailable", message: "サーバーとの接続が切れた" });
-      this.waiting.clear();
-      this.onChange?.();
-      // 別のタブが使用中で断られたときは、つなぎ直さない(このタブは編集しない)。それ以外は、間隔を延ばしながらつなぎ直す
-      if (this.rejectedReason !== "another_tab") this.scheduleReconnect();
-    };
-  }
-
-  /** 以後、接続しない(このタブを編集に使わないとき)。 */
-  stop(): void {
-    this.stopped = true;
-    if (this.retryTimer !== null) window.clearTimeout(this.retryTimer);
-    this.retryTimer = null;
-    const ws = this.ws;
-    this.ws = null;
-    this.accepted = false;
-    try {
-      ws?.close();
-    } catch {
-      // 既に閉じている
-    }
-  }
-
-  /**
-   * サーバーへつなぎ直す。サーバーが再起動するとタブ用トークンが変わるので、画面(index.html)を取り直して
-   * 新しいトークンを読む。取れなければ、また後で試す。
-   */
-  private scheduleReconnect(): void {
-    if (this.stopped || this.retryTimer !== null) return;
-    const delay = this.retryMs;
-    this.retryMs = Math.min(RECONNECT_MAX_MS, this.retryMs * 2);
-    this.retryTimer = window.setTimeout(() => {
-      this.retryTimer = null;
-      void (async () => {
-        try {
-          const res = await fetch(location.pathname, { cache: "no-store" });
-          const html = res.ok ? await res.text() : "";
-          const token = /<meta\s+name="synth-tab-token"\s+content="([A-Za-z0-9_-]{16,256})"/.exec(html)?.[1];
-          if (!token) throw new Error("no token");
-          this.connect(token);
-        } catch {
-          this.scheduleReconnect();
-        }
-      })();
-    }, delay);
-  }
-
-  send(msg: TabToServer): boolean {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
-    try {
-      this.ws.send(JSON.stringify(msg));
-      return true;
-    } catch {
-      return false; // 文字列にできない・送れない
-    }
-  }
-
-  private call<T>(make: (id: number) => TabToServer): Promise<StoreResult<T>> {
-    return new Promise((resolve) => {
-      const id = this.nextId++;
-      this.waiting.set(id, resolve as (r: StoreResult<unknown>) => void);
-      if (!this.send(make(id))) {
-        this.waiting.delete(id);
-        resolve({ ok: false, error: "unavailable", message: "サーバーに接続していない" });
-      }
-    });
-  }
-
-  list(): Promise<StoreResult<StoredPatchInfo[]>> {
-    return this.call((id) => ({ t: "store", id, op: "list" }));
-  }
-  read(name: string): Promise<StoreResult<{ text: string; info: StoredPatchInfo }>> {
-    return this.call((id) => ({ t: "store", id, op: "read", name }));
-  }
-  write(name: string, text: string, overwrite: boolean): Promise<StoreResult<StoredPatchInfo>> {
-    return this.call((id) => ({ t: "store", id, op: "write", name, text, overwrite }));
-  }
-  remove(name: string): Promise<StoreResult<null>> {
-    return this.call((id) => ({ t: "store", id, op: "remove", name }));
-  }
-
-  /** 演奏データの保存先(サーバーの別の専用フォルダ)。削除の口はない。 */
-  /** 演奏データを音声ファイルに書き出す(サーバーが行う。頼む・進み具合を聞く)。 */
-  render(name: string, levelDb: number, tailSeconds: number): Promise<StoreResult<Record<string, unknown>>> {
-    return this.call((id) => ({ t: "store", id, op: "render", name, level_db: levelDb, tail_seconds: tailSeconds }));
-  }
-  readonly performances: PatchStore = {
-    list: () => this.call((id) => ({ t: "store", id, op: "list", area: "performances" })),
-    read: (name) => this.call((id) => ({ t: "store", id, op: "read", name, area: "performances" })),
-    write: (name, text, overwrite) => this.call((id) => ({ t: "store", id, op: "write", name, text, overwrite, area: "performances" })),
-    remove: () => Promise.resolve({ ok: false, error: "failed", message: "演奏データは削除できない" }),
-  };
-}
+const link = new TabLink({
+  open: (token) => new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/tab?token=${encodeURIComponent(token)}`),
+  fetchPage: async () => {
+    const res = await fetch(location.pathname, { cache: "no-store" });
+    return res.ok ? await res.text() : "";
+  },
+});
 
 // ---------------------------------------------------------------------------------------
 // 起動: 自動保存から復元 → Session → Controller
@@ -197,7 +67,6 @@ const backend = new WorkletBackend({
   // 追加した直後のメーター(まだ測定値が届いていない)の読出し値 = 初期状態のメーターの値
   initialMeter: (moduleId: string): Record<string, unknown> | undefined => initialMeterOf(moduleId),
 });
-const link = new ServerLink();
 
 interface Autosave {
   revision: number;
@@ -548,29 +417,6 @@ async function startAudio(): Promise<void> {
 // ---------------------------------------------------------------------------------------
 // 画面。パッチの編集部分は ui.ts。操作はすべてコマンド経由。鍵盤だけは演奏入力(MIDI と同じ経路。コマンド・履歴の対象外: DEC-008)
 // ---------------------------------------------------------------------------------------
-
-/** デモ用のパッチ: MIDI-CV → VCO → VCA → 出力。ADSR が VCA を開閉する。1つのまとめ適用(batch)で組む。 */
-function demoOps(): { command: string; args: Record<string, unknown> }[] {
-  const add = (id: string, type: string, params?: Record<string, number>) => ({ command: "module.add", args: { id, type, ...(params ? { params } : {}) } });
-  const con = (from: string, to: string) => {
-    const [fm, fp] = from.split(".");
-    const [tm, tp] = to.split(".");
-    return { command: "cable.connect", args: { from: { module: fm, port: fp }, to: { module: tm, port: tp } } };
-  };
-  return [
-    add("midi", "MOD-IO-002"),
-    add("vco", "MOD-OSC-001"),
-    add("env", "MOD-ENV-001", { attack: 0.01, decay: 0.2, sustain: 0.6, release: 0.3 }),
-    add("trim", "MOD-UTL-001", { gain: 0.5, offset: 0 }),
-    add("vca", "MOD-AMP-001"),
-    con("midi.PITCH", "vco.pitch"),
-    con("midi.GATE", "env.gate"),
-    con("vco.saw", "vca.in1"),
-    con("env.env", "trim.in"),
-    con("trim.out", "vca.cv1"),
-    con("vca.out", "out.IN_L"),
-  ];
-}
 
 let editor: Editor | null = null;
 

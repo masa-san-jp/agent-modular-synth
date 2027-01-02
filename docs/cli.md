@@ -5,7 +5,7 @@ CLI は、共通コマンド([操作契約](../specifications/synthesizer/operat
 
 ## 準備
 1. `npm install`、`npm run dev`(ビルドして起動する)。
-2. 人が、表示された URL をブラウザで開き、`START` を押す(音を出すとき)。画面も人もいない環境では、1 の `npm run dev` の代わりに `npm run try`(スピーカーには音を出さない)。
+2. 人が、表示された URL をブラウザで開き、`START` を押す(音を出すとき)。画面も人もいない環境では、1 の `npm run dev` の代わりに `npm run try`(ブラウザは要らない。スピーカーには音を出さない)。
 
 ## 書き方
 ```

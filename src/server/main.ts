@@ -56,6 +56,8 @@ app.listen(port).then(
 
 // 終了時にトークンのファイルを消す(自分が書いた内容のままのときだけ)。
 process.on("exit", () => removeTokenFile(tokenFile, app.agentToken));
+// ほかのプログラムから起動されたとき(npm run try)は、その終わりに合わせて終わる(強制終了でも、サーバーだけが残らない)
+if (process.send) process.on("disconnect", () => process.exit(0));
 for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
   process.on(sig, () => process.exit(0));
 }
