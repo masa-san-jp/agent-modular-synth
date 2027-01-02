@@ -157,6 +157,10 @@ class BarCheck {
     this.verify(at - this.from, this.count);
     this.from = at;
   }
+  /** 繰り返しの切れ目: ちょうど 1 小節なら、| があるものとして扱う(`(C4:4 | D4:4)x2` と書ける)。 */
+  seam(at: number): void {
+    if (near(at - this.from, this.bar)) this.line(at);
+  }
   end(at: number): void {
     if (this.count > 0 && !near(at, this.from)) this.verify(at - this.from, this.count + 1);
   }
@@ -230,7 +234,9 @@ class TextParser {
       this.spend(); // 中身が空の ( ) の入れ子でも、止まらずに回り続けないように
       this.i = open + 1;
       this.beats = beats;
+      this.check.seam(this.at);
       for (const s of this.sequence(depth + 1)) out.push(s);
+      this.check.seam(this.at);
     }
     this.i = close + m[0].length;
   }

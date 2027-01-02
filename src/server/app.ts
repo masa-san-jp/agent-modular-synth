@@ -178,7 +178,7 @@ function success(info: EnvelopeInfo, known: Known, result: Obj): Obj {
     actor: { kind: "agent", ...(info.clientId !== undefined ? { client_id: info.clientId } : {}) },
     audio_state: known.audio_state,
     replayed: false,
-    warnings: [],
+    warnings: info.command === "sketch.render" && Array.isArray(result.warnings) ? result.warnings : [], // 注意は、どのコマンドでも同じ場所に出す
     result,
   };
 }

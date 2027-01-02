@@ -30,8 +30,8 @@
    ```
      和音は `<Am7>` か `[C4 E4 G4]`、休みは `r`、リズムは `{"ch":3,"note":"C2","steps":"x...x...x...x..."}`。小節の区切り `|` を書くと、長さの合わない小節を知らせる。
 4. 音作り: `synth patch.get` で今のパッチ、`synth help MOD-FLT-001` のように部品の端子とつまみ(意味と範囲)、`synth module.list_types` で部品の一覧を見て、`batch`・`cable.connect`・`param.set` で変える。
-   - 電圧: 音の高さは 1 V で 1 オクターブ(0 V = C4)。ゲートとエンベロープは 0〜10 V。**VCA は 5 V で全開なので、エンベロープは `cv2` につなぎ、`cv2_level` を 0.5 にする**(余分な部品が要らない)。フィルタの `cutoff` は Hz ではなく、C4(262 Hz)を 0 とするオクターブ数。
-   - **応答の `warnings` を必ず見る。** 受け手のないチャンネルに送った音は鳴らず、`no_midi_channel` で数が返る。
+   - 電圧: 音の高さは 1 V で 1 オクターブ(0 V = C4)。ゲートとエンベロープは 0〜10 V。音声を `MOD-UTL-001` に通すと `type_mismatch`(型の違う接続)の注意が出るが、音は通る(無視してよい)。**VCA は 5 V で全開なので、エンベロープは `cv2` につなぎ、`cv2_level` を 0.5 にする**(余分な部品が要らない)。フィルタの `cutoff` は Hz ではなく、C4(262 Hz)を 0 とするオクターブ数。
+   - **応答のいちばん外側の `warnings` を必ず見る。** 受け手のないチャンネルに送った音は鳴らず、`no_midi_channel` で数が返る。
    - `output.read` の `audio` はマスター音量(始めは -20 dB)の後の値。peak が 0.03〜0.1 なら普通の大きさで、0 なら鳴っていない。
    - 曲調ごとの目安は [docs/sound-design-by-style.md](docs/sound-design-by-style.md)、大きい曲の実例は `demo/`。
    - **作って・測って・直すのを速く繰り返す**(演奏を待たない。起動していればブラウザも `START` も要らない):
@@ -41,7 +41,7 @@
    synth sketch --name bass --scores @scores.json --channels '[3]'        # 今のパッチで、1 パートだけ
    synth sketch --name part --performance <演奏の名前> --from 60 --to 70  # 保存した演奏の一部
    ```
-     `scores` は楽譜の**配列**(1 つなら `[{…}]`)。見る値: `lufs`(大きさ)、`centroid_hz`(明るさ)、`bands.presence`(多いと耳に刺さる)、`attack_ms`(立ち上がり)、`dc`(0 から離れていたら波形の片寄り)、`warnings`(鳴らない音)。
+     `scores` は楽譜の配列(1 つだけなら、`score.play` に渡すものと同じファイルでよい)。保存先は、演奏データの隣の `sketches/`(応答の `path`)。パートが多いと時間がかかるので、まず `--from`・`--to` で 10 秒ほどに絞る。見る値: `lufs`(大きさ)、`lufs_max_momentary`(打楽器はこちらで比べる)、`centroid_hz`(明るさ)、`bands.presence`(多いと耳に刺さる)、`attack_ms`(立ち上がり)、`dc`(0 から離れていたら波形の片寄り)、`warnings`(鳴らない音)。
    - 演奏中にパートごとの音量を見るには `synth meter.read --module_id <卓の名前>`。
 5. **エンドレスに演奏する**: 楽譜に `loop` を付けると、次の楽譜が来るまで切れ目なく繰り返す。**エージェントが作業を終えても鳴り続ける。**
    ```

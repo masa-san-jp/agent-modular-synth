@@ -534,7 +534,7 @@
 | `mode` | `"append"` / `"replace"` | × | `"append"` | `append`: 予約があればその末尾に続け、なければ今から。`replace`: 予約をすべて捨て(鳴っている音を止め)、今から |
 | `loop` | 真偽 | × | `false` | `true` なら、続きの楽譜が来ない限り、この楽譜を切れ目なく繰り返す(下の「繰り返し」) |
 | `ack_prompt` | 整数(0 以上) | × | なし | このID以下の指示を「反映済み」にする(この楽譜が、その指示を踏まえたものであることを人に示す) |
-- **行で書く(`lines`。DEC-041)**: 1 行が 1 パート。`{"ch", "text"}`(音名・和音・休み・繰り返し)か `{"ch", "steps", "note"}`(リズムの型)。ほかに `vel`・`gate`・`octave`・`step`・`at`・`repeat`。書き方は [docs/notation.md](../../docs/notation.md)。受け取ったら `notes` に展開し(`notes` があれば、その後に足す)、以後は同じに扱う。演奏データには展開した音符が残る。`length` を省くと、いちばん長い行の終わり。`|` を書いた行は、各小節の長さが `bar` と合うかを確かめる。書き間違いは ERR-003(`details.reason`: `notation`(`position` に何文字めか)/ `bar_length`(`bar`・`length`・`expected`)など)。広げた数が 20000 を超えると ERR-106。`layer.set` と `sketch.render` の楽譜でも使える。
+- **行で書く(`lines`。DEC-041)**: 1 行が 1 パート。`{"ch", "text"}`(音名・和音・休み・繰り返し)か `{"ch", "steps", "note"}`(リズムの型)。ほかに `vel`・`gate`・`octave`・`step`・`at`・`repeat`。書き方は [docs/notation.md](../../docs/notation.md)。受け取ったら `notes` に展開し(`notes` があれば、その後に足す)、以後は同じに扱う。演奏データには展開した音符が残る。`length` を省くと、いちばん長い行の終わり。`|` を書いた行は、各小節の長さが `bar` と合うかを確かめる(繰り返しの切れ目がちょうど 1 小節なら、`|` があるものとして扱う)。書き間違いは ERR-003(`details.reason`: `notation`(`position` に何文字めか)/ `bar_length`(`bar`・`length`・`expected`)など)。広げた数が 20000 を超えると ERR-106。`layer.set` と `sketch.render` の楽譜でも使える。
 - **パラメータの変化**(`params`): 楽譜の中の位置で、モジュールのパラメータを動かす(フィルタを開く、など)。
   - 変わるのは**音声側の値だけ**。パッチ(`patch.get`、`module.get`、保存)・リビジョン・履歴は変わらない。画面のつまみも、パッチの値を表示したまま。
   - 書いた位置のサンプルの直前に行う(同じ位置の音符より先)。`dur` が正なら、1 サンプルごとに直線で動かす。整数型・真偽型・列挙型は `dur` を無視して切り替える。`seed` は動かせない(ERR-123)。
@@ -707,7 +707,7 @@
 |---|---|---|
 | `name` | 文字列(パッチ名と同じ書式。既定 `sketch`) | 作る音の名前。同じ名前は上書きする。**`name` だけを渡すと、進み具合か結果を返す** |
 | `ops` / `patch` / `patch_name` / `performance` | 配列 / パッチの文書 / 名前 / 名前 | 使うパッチ。1 つだけ。`ops` は空のパッチに行う `batch` の操作。`performance` は保存した演奏データ(楽譜も中のものを使う)。どれもなければ今のパッチ(タブがなければ ERR-006) |
-| `scores` | 配列(200 件まで) | 楽譜の並び。1 つが `score.play` の引数(`mode`・`loop`・`ack_prompt` は無視する)。順に切れ目なく続く |
+| `scores` | 配列(200 件まで)、または楽譜 1 つ | 楽譜の並び。1 つが `score.play` の引数(`mode`・`loop`・`ack_prompt` は無視する)。順に切れ目なく続く |
 | `layers` | 配列(16 件まで) | 重ねる層。1 つが `layer.set` の引数。`seconds` が要る |
 | `seconds` | 数値(1800 まで) | 全体の長さ。省略時は楽譜の終わりまで |
 | `from` / `to` | 数値 [秒] | 音にする区間。長さは 600 秒まで |
@@ -717,8 +717,8 @@
 | `compare_to` | 名前 | 前に作った音との差も返す |
 - **タブがなくても使える**(今のパッチを使うときを除く)。計算は別のスレッドで行い、全体とパートを並べて進める。応答は待たずに返る。
 - 返値の `status`: `rendering`(`progress` 0〜1)/ `done` / `failed`(`error`。1 回返したら忘れる)。
-- `done`: `file`・`path`・`bytes`・`fs`・`from`・`to`・`seconds`(余韻を含む)・`notes`(区間の中で始まる音の数)・`level_db`・`clip_count`・`measure`・`warnings`(パッチと楽譜の検証で出た注意。`details.scores` / `details.layers` に何番目か)。`parts` があれば、チャンネルごとの `channel`・`notes` と測定。音符がなくても鳴っている音があれば、`channel: null` で載る。
-- 測定(`measure`): `lufs`(ITU-R BS.1770 の大きさ。ゲートつき)、`lufs_max_short`(いちばん大きい 3 秒)、`peak`、`rms_db`、`centroid_hz`(スペクトルの重心 = 明るさ)、`bands`(エネルギーの割合: `low` 〜200 Hz、`mid` 〜2 kHz、`presence` 2〜5 kHz、`high` 5 kHz〜)、`balance`(-1 左 〜 1 右)、`width`(0 モノラル 〜 1)、`dc`(平均値。波形の片寄り)、`attack_ms`(音の始まりから、最大の 90 % に届くまでの中央値)。無音なら、比で表す値は `null`。
+- `done`: `file`・`path`・`bytes`・`fs`・`from`・`to`・`seconds`(余韻を含む)・`notes`(区間の中で始まる音の数)・`level_db`・`clip_count`・`measure`・`warnings`(パッチと楽譜の検証で出た注意。封筒の `warnings` と同じもの。`details.scores` / `details.layers` に何番目か)。`parts` があれば、チャンネルごとの `channel`・`notes` と測定。音符がなくても鳴っている音があれば、`channel: null` で載る。
+- 測定(`measure`): `lufs`(ITU-R BS.1770 の大きさ。ゲートつき)、`lufs_max_short`(いちばん大きい 3 秒。ゲートがないので、まばらな音では `lufs` より小さくなりうる)、`lufs_max_momentary`(いちばん大きい 0.4 秒。打楽器のような短くまばらな音を比べるのに使う)、`peak`、`rms_db`、`centroid_hz`(スペクトルの重心 = 明るさ)、`bands`(エネルギーの割合: `low` 〜200 Hz、`mid` 〜2 kHz、`presence` 2〜5 kHz、`high` 5 kHz〜)、`balance`(-1 左 〜 1 右)、`width`(0 モノラル 〜 1)、`dc`(平均値。波形の片寄り)、`attack_ms`(音の始まりから、最大の 90 % に届くまでの中央値)。無音なら、比で表す値は `null`。
 - `compare`: `to` と、今回 - 前の差(`measure`、両方にあるチャンネルの `parts`)。
 - **区間の先頭**: 8 秒前 [暫定値] から計算し、のびている音と、動いている途中のパラメータを引き継ぐ。`from` が 8 秒以内なら、全体から切り出したものと同じサンプルになる。それより後では、LFO や発振器の位相、それより前からの響きは同じにならない。
 - **チャンネルの測定**は、ほかのチャンネルの音符を除いて計算したもの。全体に掛かる歪みやリミッターの効き方は、合わせたときと違いうる。

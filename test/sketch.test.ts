@@ -69,6 +69,12 @@ test("VER-A-017a 測定: 規格の基準の音の大きさ、明るさ、左右�
   m.push(loud, loud, loud.length);
   m.push(new Float32Array(10 * FS), new Float32Array(10 * FS), 10 * FS);
   assert.ok(Math.abs(m.finish().lufs! + 20) < 0.15);
+  // 短くまばらな音: 0.4 秒の最大は、3 秒の最大より大きい
+  const hit = new Measurer(FS);
+  const burst = Float32Array.from({ length: 3 * FS }, (_, i) => (i < 0.4 * FS ? 0.1 * Math.sin((2 * Math.PI * 1000 * i) / FS) : 0));
+  hit.push(burst, burst, burst.length);
+  const h = hit.finish();
+  assert.ok(Math.abs(h.lufs_max_momentary! + 20) < 0.3 && h.lufs_max_short! < -27, JSON.stringify(h));
 });
 
 async function sound(args: Obj): Promise<{ L: Float32Array; plan: ReturnType<typeof buildSketch>; m: Measure }> {
@@ -133,6 +139,8 @@ test("VER-A-017d 誤りと注意: どの楽譜・どの操作かが分かる。�
   assert.deepEqual([e.id, e.details.scores, e.message.startsWith("scores[1]")], ["ERR-123", 1, true]);
   const w = buildSketch(parseSketch({ ops: OPS, scores: [{ notes: [{ t: 0, dur: 1, note: 60, ch: 7 }] }] }), CATALOG, {}).warnings;
   assert.deepEqual(w.map((x) => [x.code, x.details.scores]), [["no_midi_channel", 0]]);
+  assert.deepEqual(parseSketch({ ops: OPS, scores: LOW }).scores, [LOW], "楽譜 1 つなら、配列にしなくてよい");
+  assert.match(fail({ ops: OPS, scores: 3 }).message, /配列/);
 });
 
 test("VER-A-017e 仕事: 頼む → 聞く → 結果。パートごとの測定、前との差、保存した演奏からの作り直し。結果はサーバーを起動し直しても読める", async () => {

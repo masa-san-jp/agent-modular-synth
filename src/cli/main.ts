@@ -48,6 +48,19 @@ MIDI の近道:
   help <種別>         端子とつまみの説明(例: help MOD-FLT-001)
 `;
 
+/** 共通コマンドにない、CLI だけの近道。説明は USAGE の中の行。 */
+const SHORTCUTS = ["note", "cc", "bend", "raw", "listen", "wait", "sketch", "layers", "play-midi", "export-midi"];
+function shortcutHelp(name: string): string {
+  const lines = USAGE.split("\n");
+  const out: string[] = [];
+  lines.forEach((l, i) => {
+    if (!l.startsWith(`  ${name} `)) return;
+    out.push(l);
+    for (let k = i + 1; /^ {20,}\S/.test(lines[k] ?? ""); k++) out.push(lines[k]!); // 続きの行
+  });
+  return `${out.join("\n")}\n${name === "sketch" ? "\n" : ""}`;
+}
+
 let config: AdapterConfig;
 
 async function send(command: string, args: Obj = {}): Promise<Obj> {
@@ -267,7 +280,8 @@ async function exportMidi(f: Flags): Promise<void> {
 }
 
 async function main(argv: string[]): Promise<void> {
-  const [name, ...rest] = argv;
+  const [name, ...given] = argv;
+  let rest = given;
   if (name === undefined || name === "--help" || name === "-h" || (name === "help" && rest.length === 0)) {
     process.stdout.write(USAGE);
     if (name === undefined) process.exitCode = 2;
@@ -275,9 +289,16 @@ async function main(argv: string[]): Promise<void> {
   }
   if (name === "list") {
     for (const t of TOOLS) process.stdout.write(`${t.command.padEnd(22)} ${t.annotations.title}\n`);
+    process.stdout.write(`\nCLI の近道(説明は help <名前>): ${SHORTCUTS.join(" ")}\n`);
     return;
   }
-  if (name === "help") {
+  if (name === "help" || (rest.length === 1 && rest[0] === "--help")) {
+    if (name !== "help") rest = [name];
+    if (SHORTCUTS.includes(rest[0]!)) {
+      process.stdout.write(shortcutHelp(rest[0]!));
+      if (rest[0] !== "sketch") return;
+      rest = ["sketch.render"];
+    }
     if (/^MOD-/i.test(rest[0] ?? "")) return describeModule(rest[0]!.toUpperCase());
     const t = findTool(rest[0]);
     process.stdout.write(`${t.command}\n${t.description}\n\n${JSON.stringify(t.inputSchema, null, 2)}\n`);

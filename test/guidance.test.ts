@@ -87,6 +87,10 @@ test("VER-A-018e コマンド行: help <種別>、書き出しの知らない引
   const text = run("help", "mod-mix-002");
   assert.ok(text.includes("level[1〜8]") && text.includes("SEND"), text);
   assert.equal(spawnSync(process.execPath, ["dist/src/cli/main.js", "help", "MOD-XXX-001"]).status, 2);
+  assert.match(run("help", "sketch"), /演奏せずに音声ファイル[\s\S]*compare_to/);
+  assert.match(run("sketch", "--help"), /sketch\.render/);
+  assert.match(run("help", "note"), /--dur/);
+  assert.match(run("list"), /近道.*sketch/);
   const bad = spawnSync(process.execPath, ["dist/src/server/render-cli.js", "x", "--levl", "0"], { encoding: "utf8" });
   assert.ok(bad.status === 2 && bad.stderr.includes("--levl"), bad.stderr);
 });

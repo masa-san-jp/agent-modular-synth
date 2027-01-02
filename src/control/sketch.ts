@@ -63,7 +63,8 @@ export function parseSketch(a: Args): SketchRequest {
   const list = (key: string, max: number): Args[] => {
     if (!(key in a)) return [];
     const v = a[key];
-    if (!Array.isArray(v) || !v.every(isObj)) throw bad(key, "type");
+    if (key === "scores" && isObj(v)) return [v]; // 楽譜 1 つなら、配列にしなくてよい(score.play に渡すものと同じ形)
+    if (!Array.isArray(v) || !v.every(isObj)) throw bad(key, "type", key === "scores" ? "scores は楽譜(score.play の引数)か、その配列([{…}, {…}])" : "layers は層(layer.set の引数)の配列([{…}, {…}])");
     if (v.length > max) throw new CommandError("ERR-106", `${key} は ${max} 個まで`, { limit: `sketch_${key}`, max });
     return v;
   };
