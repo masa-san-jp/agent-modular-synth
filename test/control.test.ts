@@ -1061,7 +1061,8 @@ test("module.add: 全パラメータを返す。未知の種別 ERR-101、出力
     params: { ...defaults, cutoff: -2 },
     ui: { x: 5, y: 6 },
   });
-  assert.deepEqual(r.ok("agent", "module.get", { module_id: "m1" }).result, { module: res.result.module, cables: [] });
+  const got = r.ok("agent", "module.get", { module_id: "m1" }).result as Record<string, unknown>;
+  assert.deepEqual([got.module, got.cables, (got.type_info as { type: string }).type], [res.result.module, [], res.result.module.type]);
   unchanged(r, () => {
     const t = r.fail("agent", "module.add", { type: "MOD-XYZ-999" });
     expectError(t, "ERR-101");

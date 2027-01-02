@@ -24,8 +24,8 @@
    synth batch --ops @demo/first-song.patch-ops.json
    synth score.play --json @demo/first-song.score.json
    ```
-4. 音作り: `synth patch.get` で今のパッチ、`synth module.list_types` で部品とパラメータを見て、`batch`・`cable.connect`・`param.set` で変える。
-   - 電圧: 音の高さは 1 V で 1 オクターブ(0 V = C4)。ゲートとエンベロープは 0〜10 V。**VCA は 5 V で全開なので、エンベロープは 0.5 倍して(`MOD-UTL-001` の `gain` 0.5)つなぐ。**
+4. 音作り: `synth patch.get` で今のパッチ、`synth help MOD-FLT-001` のように部品の端子とつまみ(意味と範囲)、`synth module.list_types` で部品の一覧を見て、`batch`・`cable.connect`・`param.set` で変える。
+   - 電圧: 音の高さは 1 V で 1 オクターブ(0 V = C4)。ゲートとエンベロープは 0〜10 V。**VCA は 5 V で全開なので、エンベロープは `cv2` につなぎ、`cv2_level` を 0.5 にする**(余分な部品が要らない)。フィルタの `cutoff` は Hz ではなく、C4(262 Hz)を 0 とするオクターブ数。
    - **応答の `warnings` を必ず見る。** 受け手のないチャンネルに送った音は鳴らず、`no_midi_channel` で数が返る。
    - `output.read` の `audio` はマスター音量(始めは -20 dB)の後の値。peak が 0.03〜0.1 なら普通の大きさで、0 なら鳴っていない。
    - 曲調ごとの目安は [docs/sound-design-by-style.md](docs/sound-design-by-style.md)、大きい曲の実例は `demo/`。
@@ -60,7 +60,7 @@
    - 変化させ続けるなら、`synth wait`(層だけの演奏では 90 秒ごとに戻る)と `layer.set` を繰り返す。
 7. 続ける・止める・音声ファイルにする
    - 繰り返しなしで続けるには、応答の `remaining`(秒)が尽きる前に次の `score.play` を送る。止めるのは `synth score.stop`。
-   - 音声ファイル: `synth performance.list` で名前を見て、`synth performance.render --name <名前>`(もう一度呼ぶと進み具合。`done` になったら `path`)。長い演奏は 20 分ごとに別の演奏データになる。
+   - 音声ファイル: `synth score.stop` か `synth score.get_status` の `performance` が名前(過去のものは `synth performance.list`)。`synth performance.render --name <名前>`(もう一度呼ぶと進み具合。`done` になったら `path`)。長い演奏は 20 分ごとに別の演奏データになる。
    - 演奏中に `param.set` で直したつまみは、書き出しにも入る。部品や配線の変更は入らない(注意 `not_recorded` が返る)。
    - **音を直して弾き直すときは、先に `synth score.stop` で区切る。** 区切らずに 30 秒以内に弾くと、前の演奏の続きとして 1 つにまとまり、書き出しは**最初の演奏を始めた時点のパッチ**の音になる。演奏が終わっていると応答は `"stopped": false` だが、区切りは付いている。
 

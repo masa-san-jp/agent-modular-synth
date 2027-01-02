@@ -18,17 +18,21 @@ const opt = (flag: string, fallback: number): number => {
 const levelDb = opt("--level", RENDER_DEFAULTS.levelDb);
 const tailSeconds = opt("--tail", RENDER_DEFAULTS.tailSeconds);
 const [source, out] = argv;
-if (!source || !Number.isFinite(levelDb) || !Number.isFinite(tailSeconds)) {
+const unknown = argv.find((a) => a.startsWith("--"));
+if (unknown) console.error(`知らない引数: ${unknown}`);
+if (!source || unknown || argv.length > 2 || !Number.isFinite(levelDb) || !Number.isFinite(tailSeconds)) {
   console.error("使い方: npm run render -- <演奏データの名前、またはファイル> [出力.wav] [--level <dB>] [--tail <秒>]");
   process.exit(2);
 }
 const dir = resolve(process.env.SYNTH_PERFORMANCE_DIR ?? join(homedir(), ".agent-modular-synth", "performances"));
-const file = existsSync(source) ? resolve(source) : join(dir, `${source}.performance.json`);
+// npm run は、package.json のフォルダへ移ってから動く。相対パスは、呼んだフォルダから数える
+const here = (p: string): string => resolve(process.env.INIT_CWD ?? ".", p);
+const file = existsSync(here(source)) ? here(source) : join(dir, `${source}.performance.json`);
 if (!existsSync(file)) {
   console.error(`演奏データがない: ${file}`);
   process.exit(1);
 }
-const outPath = resolve(out ?? file.replace(/(\.performance)?\.json$/, "") + ".wav");
+const outPath = out ? here(out) : file.replace(/(\.performance)?\.json$/, "") + ".wav";
 try {
   let shown = -1;
   const { summary, bytes } = await renderToFile({ text: readFileSync(file, "utf8"), options: { levelDb, tailSeconds }, outPath }, (done, total) => {

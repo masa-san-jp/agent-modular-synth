@@ -308,7 +308,7 @@ test("§17 ツール一覧(stdio の子プロセス): 36個。名前はコマン
       cable_connect: [["from", "to", "id"], ["from", "to"]],
       cable_disconnect: [["cable_id", "to"], []],
       param_set: [["module_id", "param", "value", "coalesce_key"], ["module_id", "param", "value"]],
-      batch: [["ops"], ["ops"]],
+      batch: [["ops", "brief"], ["ops"]],
       patch_get: [[], []],
       patch_new: [[], []],
       patch_save: [["name", "overwrite"], ["name"]],

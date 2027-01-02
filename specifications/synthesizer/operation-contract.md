@@ -1,6 +1,6 @@
 # 操作契約(UIとエージェント共通のコマンド・状態・エラー・同期)
 
-版: 0.9 / 2027-01-02(演奏せずに音にする `sketch.render`(CMD-40)を追加: DEC-039)。0.8 は同日(注意 `no_midi_channel`・`not_recorded` と、演奏中の変更の記録: DEC-037)。0.7 は 2026-12-31(層を重ねる `layer.set`・`layer.remove`(CMD-38・39)を追加: DEC-034)。0.6 は同日(楽譜の繰り返し `loop` と、長い演奏の演奏データの区切りを追加: DEC-033)。0.5 は 2026-12-30(MIDI の入出力 §6.4(CMD-35〜37)を追加: DEC-031)。0.4 は 2026-11-20(実装で補った解釈を反映(Issue #24。`docs/contract-notes.md`): §3.3 の検査順と各コマンドの検査順、EVT-03 と CMD-25 の通知の関係、封筒の未知のフィールド、IDの書式の検査範囲、次番号と失敗、§3.4(輸送ごとの規則)の新設、`batch`・`module.move`・`patch.new`・保存のコマンドの細則、`details` の値、MCPアダプタの細則。Issue #24 の修正で変わった・増えた規則も同じ版に追記: 緊急停止と待ち行列、保存先の時間切れ、冪等キーと履歴の大きさの上限、要求と `ui` の入れ子の上限、`engine.start` の失敗、上書きの判定、サーバーの上限、中断と復帰。受入例(AX)は変えていない。0.3 は #2 の改訂(Issue #10: 全18仕様 0.2、common.md 0.5)と DEC-006〜013 を反映: `clip_count` の定義、接続できないポート、`meter.read` の測定チャンネル、エージェント音量上限とノート送信の決定。0.2 は独立レビューの反映: DEC-110〜112)。状態: 設計(シンセ本体は未実装)。
+版: 0.10 / 2027-01-02(案内: 説明つきの定義、名前の候補、`batch` の `brief`、演奏データの名前。DEC-040)。0.9 は同日(演奏せずに音にする `sketch.render`(CMD-40)を追加: DEC-039)。0.8 は同日(注意 `no_midi_channel`・`not_recorded` と、演奏中の変更の記録: DEC-037)。0.7 は 2026-12-31(層を重ねる `layer.set`・`layer.remove`(CMD-38・39)を追加: DEC-034)。0.6 は同日(楽譜の繰り返し `loop` と、長い演奏の演奏データの区切りを追加: DEC-033)。0.5 は 2026-12-30(MIDI の入出力 §6.4(CMD-35〜37)を追加: DEC-031)。0.4 は 2026-11-20(実装で補った解釈を反映(Issue #24。`docs/contract-notes.md`): §3.3 の検査順と各コマンドの検査順、EVT-03 と CMD-25 の通知の関係、封筒の未知のフィールド、IDの書式の検査範囲、次番号と失敗、§3.4(輸送ごとの規則)の新設、`batch`・`module.move`・`patch.new`・保存のコマンドの細則、`details` の値、MCPアダプタの細則。Issue #24 の修正で変わった・増えた規則も同じ版に追記: 緊急停止と待ち行列、保存先の時間切れ、冪等キーと履歴の大きさの上限、要求と `ui` の入れ子の上限、`engine.start` の失敗、上書きの判定、サーバーの上限、中断と復帰。受入例(AX)は変えていない。0.3 は #2 の改訂(Issue #10: 全18仕様 0.2、common.md 0.5)と DEC-006〜013 を反映: `clip_count` の定義、接続できないポート、`meter.read` の測定チャンネル、エージェント音量上限とノート送信の決定。0.2 は独立レビューの反映: DEC-110〜112)。状態: 設計(シンセ本体は未実装)。
 要求は [requirements.md](requirements.md)(`REQ-…`。検証IDは同じ枝番の `VER-…`)、構成と安全は [product-spec.md](product-spec.md)、判断と未決は [plans/decisions.md](../../plans/decisions.md)(`DEC-…`/`OPEN-…`)、パッチJSONの形は [data-contract.md](data-contract.md)(`DAT-…`)、モジュールのポート・パラメータは [specifications/modules/](../modules/README.md)(`MOD-…`/`COM-…`)が正本。本書はそれらを複製せずIDで参照する。
 
 本書のID: コマンド `CMD-nn`、エラー `ERR-nnn`、通知 `EVT-nn`、受入例 `AX-nn`。IDは変更しない(廃止時は欠番にする)。
@@ -205,6 +205,7 @@
 5. 利用者は `revision` と `session_id` の組で「自分が見た状態」を識別する。
 
 ## 5. エラー一覧
+**名前の間違い**(ERR-101、ERR-102、ERR-111、ERR-121)は、`details.available` に使える名前の一覧を返す(DEC-040)。`message` にも短く書く。
 `code` は応答の `error.code` に入る名前。すべてのエラーで状態は変わらない。
 | ID | code | 意味 | `details` の主な内容 |
 |---|---|---|---|
@@ -308,6 +309,7 @@
   - `readouts`: `meter.read` で読める項目(読出し値を持つ種別だけ: `MOD-IO-003`、`MOD-MIX-002`。ほかは空)。
 - 内容の正本は各モジュール仕様の §3・§4。実装は仕様から作った定義表を返し、仕様と一致することを検証する(VER-A-001)。分類・単位・未接続時の値・列挙の選択肢は、仕様から機械的に生成する(`tools/build_module_meta.py`)。
 - 検証エラー: ERR-101。副作用: なし。セッションがなくても応答できる。
+- `type` を指定すると、各端子と各パラメータに `note`(1 行の説明。`src/modules/notes.ts`)も付く。全体の一覧には付けない。
 
 ### CMD-02 `module.add`
 | 引数 | 型 | 必須 | 既定 | 内容 |
@@ -330,7 +332,7 @@
 
 ### CMD-04 `module.get`
 - 引数: `module_id`(必須)。
-- 返値: `module`(data-contract §4 の形)、`cables`(このモジュールにつながるケーブルの配列)。
+- 返値: `module`(data-contract §4 の形)、`cables`(このモジュールにつながるケーブルの配列)、`type_info`(CMD-01 で `type` を指定したときの 1 件と同じ: 端子の名前、つまみの範囲、1 行の説明 `note`)。
 - 検証エラー: ERR-102。副作用: なし。
 
 ### CMD-05 `module.move`
@@ -368,7 +370,7 @@
 - 取り消し: 前の値へ戻す。
 
 ### CMD-09 `batch`
-- 引数: `ops`(配列、必須、1〜500件 [暫定値])。各要素は `{"command": 文字列, "args": オブジェクト}`(`args` は省略可で、省略時は `{}`。要素のほかのキーは ERR-003)。`ops` が空なら ERR-003、500件を超えたら ERR-106。入れられるのは表の batch 列が ○ のコマンド(`module.add`, `module.remove`, `module.move`, `cable.connect`, `cable.disconnect`, `param.set`, `patch.set_meta`)。
+- 引数: `brief`(真偽、任意。`true` なら返値は `count`(操作の数)と `changed` だけ)、`ops`(配列、必須、1〜500件 [暫定値])。各要素は `{"command": 文字列, "args": オブジェクト}`(`args` は省略可で、省略時は `{}`。要素のほかのキーは ERR-003)。`ops` が空なら ERR-003、500件を超えたら ERR-106。入れられるのは表の batch 列が ○ のコマンド(`module.add`, `module.remove`, `module.move`, `cable.connect`, `cable.disconnect`, `param.set`, `patch.set_meta`)。
 - 動作: 現在のパッチの作業用の写しに対し、`ops` を**先頭から順に**検証・適用する。後の操作は前の操作の結果を参照できる(例: 追加したモジュールのIDを接続で使う。IDは `id` で指定する)。全件が成功したときだけ写しを現在のパッチにする。
 - 返値: `results`(各操作の `result` の配列、`ops` と同じ順)、`changed`(1件でもパッチを変えたら `true`)。各操作の `warnings` はまとめて封筒の `warnings` に入れ、`details.index` で操作を示す。
 - 検証エラー: ERR-132(1件でも入れられないコマンドがあれば、何も検証せず拒否。§6 にない未定義のコマンド名も ERR-132)、ERR-131(`details.failed_index` は 0 始まり、`details.cause` はその操作のエラー `{"id", "code", "message", "details"}`)、ERR-106。検査の順: ERR-003(`ops` の形)→ ERR-106 → ERR-003(各要素の形)→ ERR-132 → ERR-131。
@@ -549,12 +551,13 @@
 - 副作用: 通知 EVT-07(`score_queued` / `score_replaced`。指示を反映済みにしたら、続けて `prompt_acked`)。冪等キーを付けると、再送しても二重に予約しない。
 
 ### CMD-27 `score.stop`
-- 引数: なし。返値: `stopped`(捨てた予約があったか)。
+- 引数: なし。返値: `stopped`(捨てた予約があったか)、`performance`(いま区切った、または直前の演奏データの名前。なければ `null`。同じ秒に作られた名前と重なると、保存のときに `-2` などが付く)。
 - 予約(楽譜、層、`midi.send`)をすべて捨て、鳴っている音を止める(捨てた予約のうちノートオフは、その場で処理する)。予約がなくても毎回実行する。
 - 副作用: 捨てた予約があれば、通知 EVT-07(`stopped`)。冪等キーは無視する。
 
 ### CMD-28 `score.get_status`
 - 引数: なし。返値:
+  - `performance`: いま記録している(または直前の)演奏データの名前。なければ `null`(応答だけ。EVT-07 には入らない)
   - `playing`(予約済みの楽譜があるか)、`remaining`(予約の末尾までの秒。なければ 0)
   - `scores`: `{"score_id", "actor", "starts_in", "ends_in", "notes"}` の配列(終わった楽譜は載らない)
   - `loop`: 繰り返している楽譜の `{"score_id", "repeats"}`(`repeats` はこれまでに繰り返した回数)。なければ `null`。繰り返しの間、`remaining` は今の回の終わりまで

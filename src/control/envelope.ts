@@ -1,5 +1,6 @@
 // 要求の封筒の検査(operation-contract §3.1、§3.3 の1)と、モジュール種別の一覧の形(CMD-01)。
 // コマンド処理(Session)と、タブがないときに直接答えるサーバー(src/server/app.ts)が同じものを使う。
+import { noteOf } from "../modules/notes.js";
 import type { TypeCatalog, TypeInfo } from "./catalog.js";
 import type { ErrorId } from "./errors.js";
 import { MAX_REQUEST_DEPTH, depthExceeds } from "./json.js";
@@ -58,7 +59,12 @@ export function checkEnvelope(r: unknown): ErrorSpec | null {
 }
 
 /** CMD-01 の `types` の1要素。`singleton`・`readouts` は種別で決まる(呼ぶ側が種別名を渡す)。 */
-export function describeType(t: TypeInfo, outType: string, readouts: Readonly<Record<string, readonly string[]>>): Obj {
+/** `notes` なら、端子とつまみの 1 行の説明も付ける。 */
+export function describeType(t: TypeInfo, outType: string, readouts: Readonly<Record<string, readonly string[]>>, notes = false): Obj {
+  const note = (name: string): Obj => {
+    const text = notes ? noteOf(t.type, name) : undefined;
+    return text === undefined ? {} : { note: text };
+  };
   const port = (p: TypeInfo["inputs"][number], direction: "in" | "out"): Obj => ({
     name: p.name,
     direction,
@@ -66,6 +72,7 @@ export function describeType(t: TypeInfo, outType: string, readouts: Readonly<Re
     unit: p.unit,
     connectable: p.connectable,
     unconnected: p.unconnected,
+    ...note(p.name),
   });
   return {
     type: t.type,
@@ -82,6 +89,7 @@ export function describeType(t: TypeInfo, outType: string, readouts: Readonly<Re
       max: p.max,
       default: p.default,
       ...(p.values ? { values: p.values.map((v) => ({ value: v.value, label: v.label })) } : {}),
+      ...note(p.name),
     })),
     readouts: [...(readouts[t.type] ?? [])],
   };
@@ -97,8 +105,9 @@ export function listTypes(catalog: TypeCatalog, args: Obj, outType: string, read
   if ("type" in args) {
     if (typeof args.type !== "string") return { id: "ERR-003", message: "引数 type: type", details: { arg: "type", reason: "type" } };
     const one = catalog.get(args.type);
-    if (!one) return { id: "ERR-101", message: `未知のモジュール種別 ${args.type}`, details: { type: args.type } };
+    if (!one) return { id: "ERR-101", message: `未知のモジュール種別 ${args.type}`, details: { type: args.type, available: [...catalog.keys()] } };
     infos = [one];
   }
-  return { types: infos.map((t) => describeType(t, outType, readouts)) };
+  // 1 種別だけを聞かれたときは、説明も返す(一覧では、長くなるので付けない)
+  return { types: infos.map((t) => describeType(t, outType, readouts, "type" in args)) };
 }
