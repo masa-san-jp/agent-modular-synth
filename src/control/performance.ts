@@ -281,10 +281,12 @@ export interface PerformanceEntry {
   actor: ActorInfo;
   /** score.play に渡された楽譜(notes、params、length、tempo_bpm)。mode と ack_prompt は含めない。 */
   score: Record<string, unknown>;
-  /** 前の楽譜の後に、パッチが変わっていたか(再演奏は、演奏を始めた時点のパッチで行う)。 */
+  /** 前の楽譜の後に、部品か配線が変わっていたか(再演奏は、演奏を始めた時点の部品と配線で行う)。 */
   patch_changed?: true;
   /** 層(CMD-38)の名前。層の楽譜は、少しずつ区切って載り、ほかの楽譜と時間が重なる。 */
   layer?: string;
+  /** 楽譜ではなく、演奏中に変えたパッチのパラメータ(param.set など)。`score` は params だけを持つ。 */
+  change?: true;
 }
 
 export interface PerformanceRecord {
@@ -300,6 +302,8 @@ export interface PerformanceRecord {
   length_seconds: number;
   /** あらかじめ決めた演奏の長さ [秒]。決めていなければ null(止めるまで続ける)。 */
   plan: { duration_seconds: number | null };
+  /** 演奏中に変えた部品・配線の回数(再演奏と書き出しには入らない)。なければ付けない。 */
+  unrecorded_changes?: number;
   /** 長い演奏を区切ったうちの何番目か(2 から。最初のものには付けない)。 */
   part?: number;
   /** 再演奏のとき、元の演奏データの名前。 */
@@ -319,6 +323,11 @@ export interface PerformanceUpdate {
 }
 
 /** 演奏の状態(予約済みの楽譜と、人からの指示)。 */
+/** 演奏が終わった後に変えたパラメータは、その演奏のものではない。 */
+function dropTrailingChanges(r: PerformanceRecord): void {
+  r.entries = r.entries.filter((e) => e.change !== true || e.at < r.length_seconds);
+}
+
 export class Performance {
   private queue: QueuedScore[] = [];
   private nextScore = 1;
@@ -479,6 +488,37 @@ export class Performance {
     r.dirty = true;
   }
 
+  /**
+   * 演奏中に、パッチのパラメータや部品・配線が変わった。パラメータは演奏データに残す(再演奏と書き出しに入る)。
+   * 部品・配線の変更は残せないので、回数だけを数える。まだ始まっていない演奏データは、パッチのほうを直す。
+   */
+  recordChange(actor: ActorInfo, changes: readonly { moduleId: string; param: string; value: number }[], unrecorded: number, now: number): void {
+    const open = this.rec ? [...this.parting, this.rec] : this.parting;
+    for (const r of open) {
+      const known = changes.flatMap((c) => {
+        const m = r.record.patch.modules.find((x) => x.id === c.moduleId);
+        return m && c.param in m.params ? [{ ...c, module: m }] : [];
+      });
+      if (now <= r.base) {
+        for (const c of known) c.module.params = { ...c.module.params, [c.param]: c.value };
+        if (unrecorded > 0) r.record.unrecorded_changes = (r.record.unrecorded_changes ?? 0) + unrecorded;
+        continue;
+      }
+      if (r !== this.rec && now >= r.end) continue;
+      if (unrecorded > 0) r.record.unrecorded_changes = (r.record.unrecorded_changes ?? 0) + unrecorded;
+      if (known.length === 0) continue;
+      const score = { notes: [], params: known.map((c) => ({ t: 0, module_id: c.moduleId, param: c.param, value: c.value })), length: 0.001 };
+      r.record.entries.push({ at: (now - r.base) / r.record.fs, actor, score, change: true });
+      if (this.rec && r === this.rec) {
+        this.rec.chars += JSON.stringify(score).length;
+        if ((now - this.rec.savedAt) / r.record.fs >= SCORE_LIMITS.repeatSaveSeconds) {
+          this.rec.savedAt = now;
+          this.rec.dirty = true;
+        }
+      }
+    }
+  }
+
   /** 区切った前の部分のうち、鳴り終わったものを閉じる。 */
   closeParts(now: number): void {
     while (this.parting.length > 0 && this.parting[0]!.end <= now) {
@@ -502,6 +542,7 @@ export class Performance {
       // 区切った部分が鳴っている間に止まった
       p.record.ended_by = reason;
       p.record.length_seconds = Math.max(0, Math.min(p.record.length_seconds, (now - p.base) / p.record.fs));
+      dropTrailingChanges(p.record);
       this.closedRecs.push({ id: p.id, record: p.record, closed: true });
     }
     this.parting = [];
@@ -511,6 +552,7 @@ export class Performance {
     r.record.ended_by = reason;
     // 途中で止めた場合の長さは、止めた時点まで
     if (reason !== "finished") r.record.length_seconds = Math.max(0, Math.min(r.record.length_seconds, (now - r.base) / r.record.fs));
+    dropTrailingChanges(r.record);
     this.closedRecs.push({ id: r.id, record: r.record, closed: true });
     this.rec = null;
   }

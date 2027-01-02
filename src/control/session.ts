@@ -712,12 +712,14 @@ export class Session {
   /** 繰り返している楽譜。`next` は、予約したがまだ始まっていない回(演奏データには、始まってから載せる)。 */
   private loop: { id: number; actor: ActorInfo; raw: Args; score: ParsedScore; checked: CheckedParam[]; repeats: number; next: { tag: number; start: number; end: number }[] } | null = null;
   private nextTag = 1;
+  /** 部品・配線(演奏データに残せない、音に関わる変更)が変わった回数。 */
+  private structure = 0;
   /** エージェントの入力を束ねる層(CMD-38・39)。 */
   private readonly layers = new LayerMixer({
     schedule: (events) => this.backend.scheduleMidi!(events),
     cancel: (tag) => this.backend.cancelTag?.(tag),
     newTag: () => this.nextTag++,
-    record: (actor, layer, score, start, end) => this.perf.recordScore(clone(actor), score, start, end, this.backend.status().fs ?? 48000, this.exportPatch(), this.rev, undefined, true, layer),
+    record: (actor, layer, score, start, end) => this.perf.recordScore(clone(actor), score, start, end, this.backend.status().fs ?? 48000, this.exportPatch(), this.structure, undefined, true, layer),
   });
   /** 前に見たとき、層が鳴っていたか。 */
   private layered = false;
@@ -1006,7 +1008,11 @@ export class Session {
       // 7〜10. 引数・対象・値の検査と適用
       const ctx: Ctx = { actor, requestId: r.request_id, command: cmd, events };
       if (ext?.run) ctx.external = ext.run;
+      const structure = this.structure;
       const out = this.execute(cmd, args, ctx);
+      if (this.structure !== structure && cmd !== "performance.replay" && this.performanceStatus().playing) {
+        out.warnings.push({ code: "not_recorded", message: "演奏中に変えた部品・配線は、演奏データに残らない(音声ファイルへの書き出しと再演奏は、演奏を始めた時点の部品と配線で行う)。残すには score.stop で区切って弾き直す", details: {} });
+      }
       const response: CommandResponse = { ...base(), ok: true, warnings: out.warnings, result: out.result };
       this.seen = this.backend.status();
       if (useKey) {
@@ -1278,6 +1284,22 @@ export class Session {
     this.install(ctx, after, d.changes, replaced);
   }
 
+  /** 演奏中の変更を演奏データに残す。残せない変更(部品・配線・乱数の種)は数える。 */
+  private recordChanges(ctx: Ctx, changes: readonly IChange[], replaced: boolean): void {
+    const params: { moduleId: string; param: string; value: number }[] = [];
+    let lost = replaced ? 1 : 0;
+    for (const c of replaced ? [] : changes) {
+      if (c.kind === "param_changed") {
+        const m = this.state.modules.find((x) => x.id === c.module_id);
+        if (m && this.paramsOf(m.type).get(c.param)?.kind === "seed") lost++;
+        else params.push({ moduleId: c.module_id, param: c.param, value: c.value });
+      } else if (["module_added", "module_removed", "cable_added", "cable_removed"].includes(c.kind)) lost++;
+    }
+    this.structure += lost;
+    if (params.length === 0 && lost === 0) return;
+    this.perf.recordChange(clone(ctx.actor), params, lost, this.backend.sampleNow?.() ?? this.backend.status().sampleTime);
+  }
+
   /** 状態を差し替え、リビジョンを進め、音声側へ渡し、EVT-01(と音量が下がれば EVT-03)を積む。 */
   private install(ctx: Ctx, next: State, changes: IChange[], replaced: boolean): void {
     const previous = this.rev;
@@ -1314,6 +1336,7 @@ export class Session {
       this.pushedRevision = this.rev;
     }
     this.backendDirty = false;
+    this.recordChanges(ctx, changes, replaced);
     ctx.events.push({
       v: 1,
       event: "patch.changed",
@@ -2020,6 +2043,19 @@ export class Session {
     return { v: 1, event: "performance.changed", session_id: this.sessionId, data: { ...this.performanceStatus(), reason, actor } };
   }
 
+  /** 鳴らない音への注意: MIDI-CV がない、またはそのチャンネルを受ける MIDI-CV がない。`channels` は音符ごとのチャンネル。 */
+  private unheard(channels: readonly number[], what: string): Warning[] {
+    const receivers = this.state.modules.filter((m) => m.type === MIDI_TYPE).map((m) => m.params.channel ?? 0);
+    if (receivers.length === 0) return [{ code: "no_midi_module", message: `パッチに ${MIDI_TYPE}(MIDI-CV)がないので、${what}は音にならない`, details: {} }];
+    if (receivers.includes(0)) return [];
+    const lost = new Map<number, number>();
+    for (const ch of channels) if (!receivers.includes(ch)) lost.set(ch, (lost.get(ch) ?? 0) + 1);
+    if (lost.size === 0) return [];
+    const list = [...lost].sort((a, b) => a[0] - b[0]).map(([channel, notes]) => ({ channel, notes }));
+    const receiving = [...new Set(receivers)].sort((a, b) => a - b);
+    return [{ code: "no_midi_channel", message: `${list.map((x) => `チャンネル ${x.channel} の ${x.notes} 音`).join("、")}は鳴らない(受ける ${MIDI_TYPE} がない。いま受けるのはチャンネル ${receiving.join("、")})`, details: { channels: list, receiving } }];
+  }
+
   /** 演奏できる状態かを確かめ、音声側のサンプルレートと今のサンプル時刻を返す(ERR-301)。 */
   private performable(): { fs: number; now: number } {
     const s = this.backend.status();
@@ -2050,7 +2086,7 @@ export class Session {
     const queued = this.perf.add(actor, start, end, score.notes.length);
     // 演奏データには、渡された楽譜をそのまま残す(mode・loop・ack_prompt は、演奏の内容ではないので除く。繰り返した分は 1 回ずつ載る)
     const { mode: _m, ack_prompt: _a, loop: _l, ...kept } = raw;
-    this.perf.recordScore(clone(actor), clone(kept), start, end, fs, this.exportPatch(), this.rev, replayOf, false, layer);
+    this.perf.recordScore(clone(actor), clone(kept), start, end, fs, this.exportPatch(), this.structure, replayOf, false, layer);
     return queued;
   }
 
@@ -2063,7 +2099,7 @@ export class Session {
       const { start, end } = l.next.shift()!;
       l.repeats++;
       const { mode: _m, ack_prompt: _a, loop: _l, ...kept } = l.raw;
-      this.perf.recordScore(clone(l.actor), clone(kept), start, end, fs, this.exportPatch(), this.rev, undefined, true);
+      this.perf.recordScore(clone(l.actor), clone(kept), start, end, fs, this.exportPatch(), this.structure, undefined, true);
     }
   }
 
@@ -2100,7 +2136,7 @@ export class Session {
       if (this.cancellable(r.start, now, fs)) {
         this.backend.cancelTag!(r.tag);
         this.perf.removeRepeat(r.tag);
-      } else this.perf.recordScore(clone(l.actor), clone(kept), r.start, r.end, fs, this.exportPatch(), this.rev, undefined, true);
+      } else this.perf.recordScore(clone(l.actor), clone(kept), r.start, r.end, fs, this.exportPatch(), this.structure, undefined, true);
     }
   }
 
@@ -2133,10 +2169,7 @@ export class Session {
     const acked = p.ackPrompt !== null && this.perf.ack(p.ackPrompt);
     ctx.events.push(this.performanceEvent("layers_changed", ctx.actor));
     if (acked) ctx.events.push(this.performanceEvent("prompt_acked", ctx.actor));
-    const warnings: Warning[] = [];
-    if (p.score && p.score.notes.length > 0 && !this.state.modules.some((m) => m.type === MIDI_TYPE)) {
-      warnings.push({ code: "no_midi_module", message: `パッチに ${MIDI_TYPE}(MIDI-CV)がないので、楽譜は音にならない`, details: {} });
-    }
+    const warnings = p.score && p.score.notes.length > 0 ? this.unheard(p.score.notes.map((n) => n.ch), "楽譜") : [];
     const st = this.performanceStatus();
     return { result: { layers: st.layers, prompts: st.prompts, plan: st.plan }, warnings };
   }
@@ -2197,10 +2230,7 @@ export class Session {
     const acked = score.ackPrompt !== null && this.perf.ack(score.ackPrompt);
     ctx.events.push(this.performanceEvent(replace ? "score_replaced" : "score_queued", ctx.actor));
     if (acked) ctx.events.push(this.performanceEvent("prompt_acked", ctx.actor));
-    const warnings: Warning[] = [];
-    if (!this.state.modules.some((m) => m.type === MIDI_TYPE)) {
-      warnings.push({ code: "no_midi_module", message: `パッチに ${MIDI_TYPE}(MIDI-CV)がないので、楽譜は音にならない`, details: {} });
-    }
+    const warnings = this.unheard(score.notes.map((n) => n.ch), "楽譜");
     const st = this.performanceStatus();
     const mine = st.scores.find((q) => q.score_id === queued.id);
     return {
@@ -2235,10 +2265,10 @@ export class Session {
     for (const p of parsed) this.queueScore(ctx.actor, p.raw, p.score, p.checked, base + Math.round(p.at * fs), fs, name, p.layer);
     ctx.events.push(this.performanceEvent("score_replaced", ctx.actor));
     const warnings: Warning[] = [];
-    if (record.entries.some((e) => e.patch_changed)) {
-      warnings.push({ code: "patch_changes_ignored", message: "元の演奏では途中でパッチが変わっていた。再演奏は、演奏を始めた時点のパッチで行う", details: {} });
+    if ((record.unrecorded_changes ?? 0) > 0 || record.entries.some((e) => e.patch_changed)) {
+      warnings.push({ code: "patch_changes_ignored", message: "元の演奏では途中で部品か配線が変わっていた。再演奏は、演奏を始めた時点の部品と配線で行う", details: {} });
     }
-    return { scores: parsed.length, length_seconds: record.length_seconds, warnings };
+    return { scores: record.entries.filter((e) => e.change !== true).length, length_seconds: record.length_seconds, warnings };
   }
 
   /** CMD-33 performance.set_plan: 演奏の長さの予定(エージェントへの情報。この長さで自動的に止めることはしない)。 */
@@ -2285,10 +2315,7 @@ export class Session {
     const events = messages.map((m) => ({ at: at(m.t), bytes: m.bytes, live: true as const })).sort((x, y) => x.at - y.at); // 同じ時刻は配列の順
     this.backend.scheduleMidi!(events);
     if (lead > 0) for (const e of events) this.midiPending.push(e.at);
-    const warnings: Warning[] = [];
-    if (!this.state.modules.some((m) => m.type === MIDI_TYPE)) {
-      warnings.push({ code: "no_midi_module", message: `パッチに ${MIDI_TYPE}(MIDI-CV)がないので、MIDI は音にならない`, details: {} });
-    }
+    const warnings = this.unheard(messages.filter((m) => (m.bytes[0]! & 0xf0) === 0x90 && m.bytes[2]! > 0).map((m) => (m.bytes[0]! & 0x0f) + 1), "MIDI");
     const ignored = messages.filter((m) => !synthUses(m.bytes)).length;
     if (ignored > 0) warnings.push({ code: "midi_ignored", message: `シンセが使わない種類の MIDI メッセージが ${ignored} 件ある(使うのはノート・CC・ピッチベンド・クロック)`, details: { count: ignored } });
     const times = messages.map((m) => m.t);

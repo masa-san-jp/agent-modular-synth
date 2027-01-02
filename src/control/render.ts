@@ -60,6 +60,8 @@ export interface RenderSummary {
   scores: number;
   level_db: number;
   tail_seconds: number;
+  /** 元の演奏の途中で部品か配線が変わっていて、その変更が入っていない。 */
+  missing_changes?: true;
 }
 
 /** 演奏データの文字列 1 つだけを持つ、読み出し専用の保存先(書き込みは捨てる)。 */
@@ -117,6 +119,7 @@ export async function renderPerformance(
   await send("engine.start");
   // 形式・版・パッチ・各楽譜の検証は、再演奏と同じ(失敗はここで出る)
   const replay = await send("performance.replay", { name: "render" });
+  const missing = (Number(d.unrecorded_changes) || 0) > 0 || (d.entries as { patch_changed?: unknown }[]).some((e) => e.patch_changed === true);
   // パッチの置き換えで音量は既定へ下がる(§2.4)ので、音量はその後に決める
   await send("output.set_level", { level_db: options.levelDb });
 
@@ -150,7 +153,13 @@ export async function renderPerformance(
   run(body, true, 0);
   // 元の演奏が途中で止められていたら、同じ位置で止める。演奏し終えたら、楽譜が動かしたパラメータをパッチの値へ戻す(実際の演奏と同じ)
   if (d.ended_by !== null && d.ended_by !== undefined && d.ended_by !== "finished" && d.ended_by !== "continued") await send("score.stop");
-  else session.pollBackend();
+  else {
+    // 演奏中に変えたパッチの値は、演奏が終わっても戻らない
+    const last = new Map<string, Record<string, unknown>>();
+    for (const e of (d.entries as { change?: unknown; score: { params: Record<string, unknown>[] } }[]).filter((x) => x.change === true)) for (const p of e.score.params) last.set(`${p.module_id}/${p.param}`, p);
+    for (const p of last.values()) await send("param.set", { module_id: p.module_id, param: p.param, value: p.value });
+    session.pollBackend();
+  }
   run(tail, true, body);
   return {
     fs: rate,
@@ -161,5 +170,6 @@ export async function renderPerformance(
     scores: replay.scores as number,
     level_db: options.levelDb,
     tail_seconds: options.tailSeconds,
+    ...(missing ? { missing_changes: true as const } : {}),
   };
 }
