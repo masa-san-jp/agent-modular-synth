@@ -12,6 +12,7 @@ import { TypeCatalog, TypeInfo, ParamInfo, PortInfo } from "./catalog.js";
 import { MIX2_READOUTS } from "../modules/mix2.js";
 import { checkEnvelope, describeType, listTypes } from "./envelope.js";
 import { noteOf } from "../modules/notes.js";
+import { expandLines } from "./notation.js";
 import { MIDI_LIMITS, LogPage, MidiInputEntry, MidiSource, SeqLog, parseLogRead, parseMidiSend, synthUses } from "./midi-io.js";
 import { FaderTarget, LayerFader, LayerMixer, parseLayerRemove, parseLayerSet } from "./layers.js";
 import type { OutputAudio } from "../audio/output-probe.js";
@@ -2178,8 +2179,8 @@ export class Session {
     return this.layers.clear(now, this.backend.status().fs);
   }
 
-  private cmdLayerSet(args: Args, ctx: Ctx): ExecOutput {
-    const p = parseLayerSet(args);
+  private cmdLayerSet(given: Args, ctx: Ctx): ExecOutput {
+    const p = parseLayerSet(expandLines(given));
     const { fs, now } = this.performable();
     if (!p.score && !this.layers.has(p.name)) throw new CommandError("ERR-003", `層 ${p.name} はまだない(新しい層には notes が要る)`, { arg: "notes", reason: "missing" });
     const checked = p.score ? this.checkScoreParams(p.score) : [];
@@ -2219,7 +2220,8 @@ export class Session {
     return { result: { removed, layers: this.performanceStatus().layers }, warnings: [] };
   }
 
-  private cmdScorePlay(args: Args, ctx: Ctx): ExecOutput {
+  private cmdScorePlay(given: Args, ctx: Ctx): ExecOutput {
+    const args = expandLines(given); // 行で書いた楽譜は、音符の並びにしてから扱う(演奏データにも、その形で残る)
     const score = parseScore(args);
     const { fs, now } = this.performable();
     const checked = this.checkScoreParams(score);

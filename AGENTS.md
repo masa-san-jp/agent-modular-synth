@@ -24,6 +24,11 @@
    synth batch --ops @demo/first-song.patch-ops.json
    synth score.play --json @demo/first-song.score.json
    ```
+   - **楽譜は行でも書ける**(1 行 = 1 パート。[書き方](docs/notation.md)。例 [demo/first-song.lines.json](demo/first-song.lines.json)):
+   ```
+   synth score.play --tempo_bpm 100 --lines '[{"ch":1,"text":"<Am7>:4 | <F>:2 <G>"},{"ch":2,"text":"(C5:0.5 E5)x4 | r:2 G4:1 ~:1"}]'
+   ```
+     和音は `<Am7>` か `[C4 E4 G4]`、休みは `r`、リズムは `{"ch":3,"note":"C2","steps":"x...x...x...x..."}`。小節の区切り `|` を書くと、長さの合わない小節を知らせる。
 4. 音作り: `synth patch.get` で今のパッチ、`synth help MOD-FLT-001` のように部品の端子とつまみ(意味と範囲)、`synth module.list_types` で部品の一覧を見て、`batch`・`cable.connect`・`param.set` で変える。
    - 電圧: 音の高さは 1 V で 1 オクターブ(0 V = C4)。ゲートとエンベロープは 0〜10 V。**VCA は 5 V で全開なので、エンベロープは `cv2` につなぎ、`cv2_level` を 0.5 にする**(余分な部品が要らない)。フィルタの `cutoff` は Hz ではなく、C4(262 Hz)を 0 とするオクターブ数。
    - **応答の `warnings` を必ず見る。** 受け手のないチャンネルに送った音は鳴らず、`no_midi_channel` で数が返る。
