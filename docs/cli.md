@@ -11,7 +11,7 @@ CLI は、共通コマンド([操作契約](../specifications/synthesizer/operat
 ```
 node dist/src/cli/main.js <コマンド> [--引数 値 ...]
 ```
-以下では `synth` と略す(`alias synth="node $PWD/dist/src/cli/main.js"`)。
+以下では `synth` と略す(`alias synth="node $PWD/dist/src/cli/main.js"`)。どのフォルダからでも呼ぶには、ビルドの後に `npm link` を 1 回実行する(`agent-modular-synth <コマンド>` で使える)。
 
 | 使い方 | 内容 |
 |---|---|
