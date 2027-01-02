@@ -467,16 +467,16 @@ test("VER-A-010c 再演奏: パッチが演奏データのものに置き換わ�
   assert.equal(((await r.ok("agent", "patch.get")).result.patch as Obj).modules.some((m: Obj) => m.id === "vco"), false, "置き換えを取り消せる");
 });
 
-test("VER-A-010c 元の演奏の途中でパッチが変わっていたら、印が残り、再演奏で注意が出る", async () => {
+test("VER-A-010c 元の演奏の途中で部品が変わっていたら、印が残り、再演奏で注意が出る", async () => {
   const r = rig();
   await voice(r);
   await r.ok("agent", "score.play", SCORE_B);
-  await r.ok("agent", "param.set", { module_id: "vcf", param: "res", value: 0.5 });
+  await r.ok("agent", "module.add", { id: "extra", type: "MOD-LFO-001" });
   await r.ok("agent", "score.play", SCORE_B);
   await r.ok("agent", "score.play", SCORE_B);
   const f = await r.file(NAME);
   assert.deepEqual(f.entries.map((e: Obj) => e.patch_changed ?? false), [false, true, false]);
-  assert.equal(f.patch.modules.find((m: Obj) => m.id === "vcf").params.res !== 0.5, true, "パッチは、演奏を始めた時点のもの");
+  assert.equal(f.patch.modules.some((m: Obj) => m.id === "extra"), false, "部品は、演奏を始めた時点のもの");
   const res = await r.ok("agent", "performance.replay", { name: NAME });
   assert.deepEqual(res.warnings.map((w) => w.code), ["patch_changes_ignored"]);
 });
