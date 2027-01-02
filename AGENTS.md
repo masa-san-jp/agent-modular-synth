@@ -29,6 +29,15 @@
    - **応答の `warnings` を必ず見る。** 受け手のないチャンネルに送った音は鳴らず、`no_midi_channel` で数が返る。
    - `output.read` の `audio` はマスター音量(始めは -20 dB)の後の値。peak が 0.03〜0.1 なら普通の大きさで、0 なら鳴っていない。
    - 曲調ごとの目安は [docs/sound-design-by-style.md](docs/sound-design-by-style.md)、大きい曲の実例は `demo/`。
+   - **作って・測って・直すのを速く繰り返す**(演奏を待たない。起動していればブラウザも `START` も要らない):
+   ```
+   synth sketch --name v1 --ops @patch.json --scores @scores.json --from 20 --to 30 --parts   # 20〜30 秒だけを音声ファイルにして、パートごとにも測る
+   synth sketch --name v2 --ops @patch2.json --scores @scores.json --from 20 --to 30 --parts --compare_to v1   # 直した版と、前との差
+   synth sketch --name bass --scores @scores.json --channels '[3]'        # 今のパッチで、1 パートだけ
+   synth sketch --name part --performance <演奏の名前> --from 60 --to 70  # 保存した演奏の一部
+   ```
+     `scores` は楽譜の**配列**(1 つなら `[{…}]`)。見る値: `lufs`(大きさ)、`centroid_hz`(明るさ)、`bands.presence`(多いと耳に刺さる)、`attack_ms`(立ち上がり)、`dc`(0 から離れていたら波形の片寄り)、`warnings`(鳴らない音)。
+   - 演奏中にパートごとの音量を見るには `synth meter.read --module_id <卓の名前>`。
 5. **エンドレスに演奏する**: 楽譜に `loop` を付けると、次の楽譜が来るまで切れ目なく繰り返す。**エージェントが作業を終えても鳴り続ける。**
    ```
    synth score.play --json @demo/first-song.score.json --loop

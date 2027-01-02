@@ -26,6 +26,7 @@ import type { StoreResult } from "../control/store.js";
 import { FilePatchStore, MAX_PATCH_FILES } from "./file-store.js";
 import type { ServerToTab } from "./protocol.js";
 import { RenderJobs } from "./render-jobs.js";
+import { SketchJobs } from "./sketch-jobs.js";
 import { DEFAULT_PORT, HOST, createStaticHandler } from "./static.js";
 
 // ---- 上限と時間(いずれも契約の暫定値) ----
@@ -75,6 +76,8 @@ export interface AppOptions {
   patchDir: string;
   /** 演奏データの専用フォルダ(data-contract §15)。省略時は、`<パッチのフォルダ>-performances`。 */
   performanceDir?: string;
+  /** 演奏せずに作った音(sketch.render)の専用フォルダ。省略時は、演奏データのフォルダの隣の sketches。 */
+  sketchDir?: string;
   /** モジュール種別の定義(タブなしでも module.list_types に答えるため)。 */
   catalog: TypeCatalog;
   /** エージェント用トークン。省略時は乱数で発行する。 */
@@ -273,6 +276,8 @@ export function createApp(options: AppOptions): App {
     suffix: ".performance.json",
   });
   const renderJobs = new RenderJobs(performanceStore);
+  // 演奏せずに作った音(CMD-40)は、演奏データの隣の専用フォルダへ
+  const sketchJobs = new SketchJobs(options.sketchDir ?? join(dirname(performanceStore.dir), "sketches"), catalog, store, performanceStore);
 
   // ---- 状態(接続だけ。パッチは持たない) ----
   let port = 0;
@@ -404,12 +409,13 @@ export function createApp(options: AppOptions): App {
   };
 
   // ---- タブなしでも答えるコマンド(product-spec §4: patch.list、patch.read、module.list_types) ----
-  const DIRECT = new Set(["module.list_types", "patch.list", "patch.read", "performance.render"]);
+  const DIRECT = new Set(["module.list_types", "patch.list", "patch.read", "performance.render", "sketch.render"]);
 
   /** タブなしで直接答えるコマンドの中身。タブ側(Session・Controller)と同じ関数を使う(src/control/envelope.ts、library.ts)。 */
   const direct = async (cmd: string, args: Obj): Promise<Obj | ErrorSpec> => {
     try {
       if (cmd === "module.list_types") return listTypes(catalog, args, OUT_TYPE, READOUTS);
+      if (cmd === "sketch.render") return await sketchJobs.request(args);
       if (cmd === "patch.list") return await listPatches(store, catalog, args, limits.maxPatchFiles);
       if (cmd === "performance.render") {
         // 音声ファイルへの書き出しは、サーバーだけでできる(タブも、音声の開始も要らない)
@@ -601,6 +607,14 @@ export function createApp(options: AppOptions): App {
         if (typeof m.level_db !== "number" || typeof m.tail_seconds !== "number" || !Number.isFinite(m.level_db) || !Number.isFinite(m.tail_seconds)) return { ok: false, error: "failed", message: "bad_message" };
         if (m.level_db < LEVEL_MIN_DB || m.level_db > LEVEL_MAX_DB || m.tail_seconds < 0 || m.tail_seconds > RENDER_LIMITS.maxTailSeconds) return { ok: false, error: "failed", message: "bad_message" };
         return renderJobs.request(m.name, { levelDb: m.level_db, tailSeconds: m.tail_seconds });
+      case "sketch":
+        if (!isObj(m.args)) return { ok: false, error: "failed", message: "bad_message" };
+        try {
+          return { ok: true, value: await sketchJobs.request(m.args, m.patch) };
+        } catch (e) {
+          if (e instanceof CommandError) return { ok: true, value: { failure: { id: e.id, message: e.message, details: e.details } } };
+          throw e;
+        }
       case "remove":
         if (performances) return { ok: false, error: "failed", message: "unknown_op" }; // 演奏データを消す口はない
         return typeof m.name === "string" ? store.remove(m.name) : { ok: false, error: "invalid_name" };
@@ -771,6 +785,7 @@ export function createApp(options: AppOptions): App {
     },
     close(): Promise<void> {
       void renderJobs.close();
+      void sketchJobs.close();
       for (const [id, p] of pending) {
         pending.delete(id);
         clearTimeout(p.timer);

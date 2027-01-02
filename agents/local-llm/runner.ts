@@ -202,6 +202,9 @@ export function toolSpecs(detail: ToolDetail = "compact", defs: readonly ToolDef
   });
 }
 
+/** 中身が score_play の同じ名前の引数と同じ配列。文脈を節約するため、中身の形は繰り返さない(検査はサーバーが行う)。 */
+const SAME_ITEMS = new Set(["layer_set.properties.notes", "layer_set.properties.params"]);
+
 /** 引数の説明を英訳に置き換える(場所は「ツール名.properties.…」)。 */
 function translateSchema(v: unknown, path: string): unknown {
   if (Array.isArray(v)) return v.map((x) => translateSchema(x, path));
@@ -212,6 +215,7 @@ function translateSchema(v: unknown, path: string): unknown {
       const en = TOOL_TEXT_EN[path] ?? x;
       if (en !== "") out[k] = en; // 空の訳 = 説明を付けない(score_play と同じ引数など)
     } else if (k === "properties" && typeof x === "object" && x !== null) out[k] = Object.fromEntries(Object.entries(x as Obj).map(([pk, pv]) => [pk, translateSchema(pv, `${path}.properties.${pk}`)]));
+    else if (k === "items" && SAME_ITEMS.has(path)) out[k] = { type: "object" };
     else out[k] = translateSchema(x, k === "items" ? `${path}.items` : path);
   }
   return out;

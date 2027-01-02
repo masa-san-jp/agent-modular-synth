@@ -7,8 +7,8 @@
 | 範囲 | 状態 | 入口 |
 |---|---|---|
 | モジュール 20 種、エンジン、出力保護 | 実装済み。検証例 288 件が合格 | `src/modules/`、`src/engine/`、`specifications/modules/` |
-| 共通コマンド 39 個(人とエージェント共通) | 実装済み | `specifications/synthesizer/operation-contract.md`、`src/control/` |
-| ローカルサーバー、MCP アダプタ(ツール 35 個) | 実装済み | `src/server/`、`src/mcp/`、`docs/mcp-setup.md` |
+| 共通コマンド 40 個(人とエージェント共通) | 実装済み | `specifications/synthesizer/operation-contract.md`、`src/control/` |
+| ローカルサーバー、MCP アダプタ(ツール 36 個) | 実装済み | `src/server/`、`src/mcp/`、`docs/mcp-setup.md` |
 | エージェントの演奏(楽譜、続きの楽譜、prompt、パラメータの変化) | 実装済み | 操作契約 §6.2、`src/control/performance.ts` |
 | 演奏データの自動保存・再演奏・演奏の長さ | 実装済み | 操作契約 §6.3、データ契約 §15 |
 | 演奏せずに音声ファイル(WAV)を書き出す | 実装済み | `performance.render`、`npm run render -- <名前>` |

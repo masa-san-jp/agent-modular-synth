@@ -153,6 +153,10 @@ export class TabLink implements PatchStore {
   render(name: string, levelDb: number, tailSeconds: number): Promise<StoreResult<Record<string, unknown>>> {
     return this.call((id) => ({ t: "store", id, op: "render", name, level_db: levelDb, tail_seconds: tailSeconds }));
   }
+  /** 演奏せずに音にする(サーバーが行う)。 */
+  sketch(args: Record<string, unknown>, patch?: unknown): Promise<StoreResult<Record<string, unknown>>> {
+    return this.call((id) => ({ t: "store", id, op: "sketch", args, ...(patch !== undefined ? { patch } : {}) }));
+  }
   readonly performances: PatchStore = {
     list: () => this.call((id) => ({ t: "store", id, op: "list", area: "performances" })),
     read: (name) => this.call((id) => ({ t: "store", id, op: "read", name, area: "performances" })),

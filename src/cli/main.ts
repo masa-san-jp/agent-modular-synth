@@ -32,6 +32,8 @@ MIDI の近道:
   wait [--remaining 秒] [--seconds 秒]          続きを書く時が来るまで待つ(予約の残りが --remaining(既定 10)秒以下、
                                                人の新しい指示、停止。--seconds(既定 90)で一度戻る。
                                                層だけの演奏は尽きないので、残りでは戻らない)
+  sketch [--ops @パッチ.json] --scores @楽譜.json [--from 秒 --to 秒] [--channels '[2]'] [--parts] [--compare_to 名前]
+                                     演奏せずに音声ファイルにして測る(終わるまで待つ。引数は help sketch.render)
   layers <ファイル.json>             層(layer.set の引数の配列)をまとめて重ねる
   play-midi <ファイル.mid> [--mode append|replace]   音符を楽譜として演奏する(演奏データに残る)
   play-midi <ファイル.mid> --raw     CC やピッチベンドも含めて、そのまま送る
@@ -194,6 +196,22 @@ async function playMidi(f: Flags): Promise<void> {
   }
 }
 
+/** 演奏せずに音にして、終わるまで待つ(sketch.render を頼んで、進み具合を聞き続ける)。 */
+async function sketch(rest: string[]): Promise<void> {
+  const args = toolInput(findTool("sketch.render"), rest);
+  let r = await send("sketch.render", args);
+  const first = (r.result as Obj | undefined)?.warnings;
+  for (let shown = -1; r.ok === true && (r.result as Obj).status === "rendering"; ) {
+    const pct = Math.floor(Number((r.result as Obj).progress) * 10) * 10;
+    if (pct !== shown) console.error(`計算中… ${(shown = pct)}%`);
+    await sleep(200);
+    r = await send("sketch.render", { name: args.name ?? "sketch" });
+  }
+  if (r.ok === true && (r.result as Obj).status === "failed" && Array.isArray(first) && first.length > 0) console.error(JSON.stringify(first));
+  if (!finish(r)) return;
+  if ((r.result as Obj).status === "failed") process.exitCode = 1;
+}
+
 /** 層の並び(layer.set の引数の配列)を、順に重ねる。 */
 async function playLayers(f: Flags): Promise<void> {
   options(f, []);
@@ -248,6 +266,7 @@ async function main(argv: string[]): Promise<void> {
   if (["note", "cc", "bend", "raw"].includes(name)) return midiShortcut(name, splitFlags(rest));
   if (name === "listen") return listen(splitFlags(rest, ["output"]));
   if (name === "wait") return waitForTurn(splitFlags(rest));
+  if (name === "sketch") return sketch(rest);
   if (name === "layers") return playLayers(splitFlags(rest));
   if (name === "play-midi") return playMidi(splitFlags(rest, ["raw"]));
   if (name === "export-midi") return exportMidi(splitFlags(rest));

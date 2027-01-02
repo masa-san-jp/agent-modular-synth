@@ -50,7 +50,7 @@ export async function startHeadless(origin: string, log: (message: string) => vo
     },
   });
   const session: Session = new Session({ catalog, backend, sessionId: `headless-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e9).toString(36)}` });
-  const controller = new Controller({ session, store: link, performanceStore: link.performances, renderer: (name, o) => link.render(name, o.levelDb, o.tailSeconds), now: () => new Date() });
+  const controller = new Controller({ session, store: link, performanceStore: link.performances, renderer: (name, o) => link.render(name, o.levelDb, o.tailSeconds), sketcher: (args, patch) => link.sketch(args, patch), now: () => new Date() });
   controller.subscribe((event) => void link.send({ t: "evt", event }));
   link.onRequest = (id, request) => void controller.handle(request, "agent").then((response) => link.send({ t: "res", id, response }));
   link.onChange = () => {

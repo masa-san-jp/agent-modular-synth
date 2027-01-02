@@ -120,6 +120,7 @@ const controller = new Controller({
   store: link,
   performanceStore: link.performances,
   renderer: (name, options) => link.render(name, options.levelDb, options.tailSeconds),
+  sketcher: (args, patch) => link.sketch(args, patch),
   now: () => new Date(),
 });
 

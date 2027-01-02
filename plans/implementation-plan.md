@@ -388,6 +388,7 @@ TASK-001 の直後に始められるもの: TASK-002、TASK-005。その後は T
 | REQ-A-014 | TASK-403、TASK-506、TASK-706 | TASK-1015 | 層を重ねるミキサー(DEC-034、Issue #71。計画の作成後に追加した要求) |
 | REQ-A-015 | TASK-403、TASK-706 | TASK-1015 | 黙って失敗しない(DEC-037、Issue #82。計画の作成後に追加した要求) |
 | REQ-A-016 | TASK-502、TASK-706 | TASK-1015 | ブラウザなしの起動(DEC-038、Issue #82。計画の作成後に追加した要求) |
+| REQ-A-017 | TASK-706 | TASK-1015 | 演奏せずに音にして測る(DEC-039、Issue #82。計画の作成後に追加した要求) |
 | REQ-S-001 | TASK-405、TASK-1105 | TASK-1003 | DEC-110(TASK-1105 は完了: MOD-IO-001 v0.2)。定数は TASK-1008 → TASK-1018(OPEN-010) |
 | REQ-S-002 | TASK-407、TASK-706 | TASK-1003 | |
 | REQ-S-003 | TASK-406 | TASK-1003 | DEC-111。定数は TASK-1008 → TASK-1018(OPEN-010) |

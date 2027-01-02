@@ -68,6 +68,7 @@ export const TABLE: readonly CommandRow[] = [
   { id: "CMD-37", command: "output.read", summary: "シンセが出しているもの(鳴らした音符を MIDI の形で、最終出力の音量と帯域)を読む", changes: false, undo: "na" },
   { id: "CMD-38", command: "layer.set", summary: "層(自分の長さで繰り返す楽譜)を重ねる、中身・音量を変える", changes: false, undo: "no" },
   { id: "CMD-39", command: "layer.remove", summary: "層を消す(フェードできる)", changes: false, undo: "no" },
+  { id: "CMD-40", command: "sketch.render", summary: "パッチと楽譜(または保存した演奏)を、演奏せずに音声ファイルにし、音量や明るさを測る", changes: false, undo: "no" },
 ];
 
 // ---- 引数(契約 §6 の各コマンドの引数表。値の検査はコマンド処理が行う。ここは形を伝えるだけ) ----
@@ -252,6 +253,26 @@ export const ARGS: Readonly<Record<string, ArgSpec>> = {
       name: str("層の名前。省略するとすべての層", { pattern: MODULE_ID }),
       fade: { type: "number", minimum: 0, maximum: 600, description: "音量を下げてから消すまでの秒。既定 0(すぐに離す)" },
     },
+  },
+  "sketch.render": {
+    properties: {
+      name: str("作る音の名前。同じ名前なら上書きする。name だけを渡すと、進み具合か結果を返す。既定 sketch", { pattern: PATCH_NAME }),
+      ops: { type: "array", items: { type: "object" }, description: "パッチを組む操作の列(batch の ops と同じ)。空のパッチから組む" },
+      patch: { type: "object", description: "パッチの文書(patch_get の patch)" },
+      patch_name: str("保存したパッチの名前", { pattern: PATCH_NAME }),
+      performance: str("保存した演奏データの名前。中のパッチと楽譜を使う", { pattern: PATCH_NAME }),
+      scores: { type: "array", items: { type: "object" }, description: "楽譜の並び(1 つが score_play の引数)。順に切れ目なく続く" },
+      layers: { type: "array", items: { type: "object" }, description: "重ねる層(1 つが layer_set の引数)。seconds が要る" },
+      seconds: { type: "number", exclusiveMinimum: 0, maximum: 1800, description: "全体の長さ(秒)。省略時は楽譜の終わりまで" },
+      from: { type: "number", minimum: 0, description: "音にする区間の始まり(秒)。既定 0" },
+      to: { type: "number", exclusiveMinimum: 0, description: "区間の終わり(秒)。省略時は最後まで。区間は 600 秒まで" },
+      channels: { type: "array", items: { type: "integer", minimum: 1, maximum: 16 }, description: "このチャンネルの音符だけを鳴らす(1 パートだけを聞く・測る)" },
+      parts: { type: "boolean", description: "true なら、チャンネルごとにも測る(パートの数だけ計算が増える)。既定 false" },
+      level_db: { type: "number", minimum: -60, maximum: 0, description: "マスター音量(dB)。既定 -6" },
+      tail_seconds: { type: "number", minimum: 0, maximum: 30, description: "終わりの後に足す時間(秒)。既定は、to を指定しなければ 2、すれば 0" },
+      compare_to: str("前に作った音の名前。測った値の差(今回 - 前)も返す", { pattern: PATCH_NAME }),
+    },
+    note: "音を聞けなくても、作って・測って・直すのを速く繰り返すために使う。演奏も、音声の開始も、タブも要らない(ops・patch・patch_name・performance のどれも渡さなければ、今のパッチを使うので、タブが要る)。今のパッチと演奏は変えない。1 回目は status: rendering で返るので、name だけを渡してもう一度呼ぶ。done になったら、path(音声ファイル)と measure が入る: lufs(大きさ)、centroid_hz(明るさ)、bands(帯域の割合。presence 2〜5 kHz が多いと耳に刺さる)、attack_ms(立ち上がり)、balance・width(左右)、dc(波形の片寄り)、peak。parts は同じものをチャンネルごとに。warnings に、鳴らない音などの注意が入る。",
   },
   "score.stop": { properties: {} },
   "score.get_status": { properties: {} },

@@ -35,7 +35,9 @@ export type TabToServer =
   | { t: "store"; id: number; op: "write"; name: string; text: string; overwrite: boolean; area?: StoreArea }
   | { t: "store"; id: number; op: "remove"; name: string }
   /** 演奏データを音声ファイルに書き出す(頼む・進み具合を聞く。operation-contract CMD-34)。 */
-  | { t: "store"; id: number; op: "render"; name: string; level_db: number; tail_seconds: number };
+  | { t: "store"; id: number; op: "render"; name: string; level_db: number; tail_seconds: number }
+  /** 演奏せずに音にする(operation-contract CMD-40)。`patch` は今のパッチ(引数でパッチを指定していないとき)。 */
+  | { t: "store"; id: number; op: "sketch"; args: Json; patch?: Json };
 
 export type StoreArea = "patches" | "performances";
 
