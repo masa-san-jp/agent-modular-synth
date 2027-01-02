@@ -1,0 +1,8 @@
+{
+  "tempo_bpm": 100,
+  "bar": 4,
+  "lines": [
+    { "ch": 1, "vel": 70, "octave": 3, "text": "<Cmaj7>:4 | <Am7> | <Fmaj7> | <G7>:2 <G7sus4>" },
+    { "ch": 2, "vel": 90, "gate": 0.9, "text": "E5:1 G5:0.5 E5 D5:2 | C5:1 E5:0.5 C5 A4:2 | (A4:0.5 C5)x2 F5:1 E5 | D5:2 r:1 B4" }
+  ]
+}

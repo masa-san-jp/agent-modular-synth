@@ -107,6 +107,28 @@ interface ArgSpec {
 export const BATCHABLE: readonly string[] = Object.keys(COMMANDS).filter((c) => COMMANDS[c].batch === true);
 
 const SCORE_BODY = {
+      lines: {
+        type: "array",
+        description: "行で書いた楽譜(notes の代わり、または一緒に)。1 行が 1 パート。例: {\"ch\":1,\"text\":\"<Am7>:4 | <F>:2 <G>\"}、{\"ch\":2,\"text\":\"(C5:0.5 E5)x4 | r:2 G4:1 ~:1\"}、{\"ch\":3,\"note\":\"C2\",\"steps\":\"x...x...x...x...\"}",
+        maxItems: 64,
+        items: {
+          type: "object",
+          properties: {
+            ch: { type: "integer", minimum: 1, maximum: 16, description: "MIDI チャンネル。既定 1" },
+            text: str("音と和音の並び。音 C4・F#3・Bb2、和音 <Am7>・<C/E> か [C4 E4 G4]、休み r、のばす ~。長さは :拍(C4:0.5、:1/3。省けば前と同じ、最初は 1)、強さは @90、繰り返しは ( … )x4。小節の区切り | を書くと、長さの合わない小節を知らせる"),
+            steps: str("リズムの型。x 音、X 強い音、o 弱い音、- のばす、. 休み。1 文字が step 拍"),
+            note: { type: ["string", "integer"], description: "steps で鳴らす音(C2 か、ノート番号)" },
+            step: { type: "number", exclusiveMinimum: 0, description: "steps の 1 文字の長さ。既定 0.25(4 分音符が 1 拍なら、16 分音符)" },
+            vel: { type: "integer", minimum: 1, maximum: 127, description: "強さ。既定 100" },
+            gate: { type: "number", minimum: 0.01, maximum: 4, description: "音の長さの割合(0.5 で短く切る)。既定 1" },
+            octave: { type: "integer", minimum: 0, maximum: 8, description: "<和音> の根音のオクターブ。既定 3" },
+            at: { type: "number", minimum: 0, description: "行の始まりの位置。既定 0" },
+            repeat: { type: "integer", minimum: 1, maximum: 1000, description: "行全体を繰り返す回数。既定 1" },
+          },
+          additionalProperties: false,
+        },
+      },
+      bar: { type: "number", exclusiveMinimum: 0, description: "1 小節の長さ(lines の | の確認に使う)。既定 4" },
       notes: {
         type: "array",
         description: "音符の並び(順は問わない)。和音は同じ t の音符を並べる。休みは音符を置かない",
@@ -154,9 +176,8 @@ export const ARGS: Readonly<Record<string, ArgSpec>> = {
       loop: { type: "boolean", description: "true なら、続きの楽譜が来ない限り、この楽譜を切れ目なく繰り返す(エージェントが止まっても演奏が続く)。次の楽譜を送ると、今の回の終わりで切り替わる。既定 false。長さは 0.5 秒以上" },
       ack_prompt: { type: "integer", minimum: 0, description: "このID以下の、人からの指示を「反映済み」にする(この楽譜がその指示を踏まえたものだと人に示す)" },
     },
-    required: ["notes"],
     note:
-      "エンドレスに演奏するには: 毎回 loop:true を付ける(止めるのは score_stop。曲を終えるときは loop なしの楽譜を送る)。演奏を続けるには: 応答の remaining(予約の末尾までの秒)が尽きる前に、次の楽譜を送る。送る前に score_get_status(またはこの応答)の prompts で acked:false の指示を読み、踏まえた楽譜に ack_prompt を付ける。音が出るには、パッチに MIDI-CV(MOD-IO-002)があり、人が音声を開始している必要がある。",
+      "notes か lines のどちらかが要る。エンドレスに演奏するには: 毎回 loop:true を付ける(止めるのは score_stop。曲を終えるときは loop なしの楽譜を送る)。演奏を続けるには: 応答の remaining(予約の末尾までの秒)が尽きる前に、次の楽譜を送る。送る前に score_get_status(またはこの応答)の prompts で acked:false の指示を読み、踏まえた楽譜に ack_prompt を付ける。音が出るには、パッチに MIDI-CV(MOD-IO-002)があり、人が音声を開始している必要がある。",
   },
   "performance.list": { properties: {} },
   "performance.read": {

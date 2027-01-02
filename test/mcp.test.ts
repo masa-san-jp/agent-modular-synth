@@ -322,7 +322,7 @@ test("§17 ツール一覧(stdio の子プロセス): 36個。名前はコマン
       engine_get_status: [[], []],
       engine_panic: [[], []],
       output_set_level: [["level_db"], ["level_db"]],
-      score_play: [["notes", "params", "length", "tempo_bpm", "mode", "loop", "ack_prompt"], ["notes"]],
+      score_play: [["lines", "bar", "notes", "params", "length", "tempo_bpm", "mode", "loop", "ack_prompt"], []],
       score_stop: [[], []],
       score_get_status: [[], []],
       performance_list: [[], []],
@@ -333,7 +333,7 @@ test("§17 ツール一覧(stdio の子プロセス): 36個。名前はコマン
       midi_send: [["messages"], ["messages"]],
       midi_read: [["since", "limit"], []],
       output_read: [["since", "limit"], []],
-      layer_set: [["name", "notes", "params", "length", "tempo_bpm", "level", "fade", "fader", "sync", "start", "ack_prompt"], ["name"]],
+      layer_set: [["name", "lines", "bar", "notes", "params", "length", "tempo_bpm", "level", "fade", "fader", "sync", "start", "ack_prompt"], ["name"]],
       layer_remove: [["name", "fade"], []],
       sketch_render: [["name", "ops", "patch", "patch_name", "performance", "scores", "layers", "seconds", "from", "to", "channels", "parts", "level_db", "tail_seconds", "compare_to"], []],
     };

@@ -197,7 +197,9 @@ export function toolSpecs(detail: ToolDetail = "compact", defs: readonly ToolDef
     const ja = [`${row?.summary ?? t.command}。`, readOnly ? "読むだけ。" : "", note ?? ""].filter(Boolean).join(" ");
     const props = { ...((t.inputSchema.properties ?? {}) as Obj) };
     for (const k of ENVELOPE_KEYS) delete props[k];
-    const parameters = translateSchema(slimSchema({ ...t.inputSchema, properties: props }), t.name) as Obj;
+    // 行で書く楽譜(lines、bar)は、説明が長いので渡さない(notes で同じことが書ける)
+    if (t.name === "score_play" || t.name === "layer_set") for (const k of ["lines", "bar"]) delete props[k];
+    const parameters = translateSchema(slimSchema({ ...t.inputSchema, properties: props, ...(t.name === "score_play" ? { required: ["notes"] } : {}) }), t.name) as Obj;
     return { name: t.name, description: TOOL_TEXT_EN[t.name] ?? ja, parameters };
   });
 }

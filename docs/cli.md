@@ -23,6 +23,7 @@ node dist/src/cli/main.js <コマンド> [--引数 値 ...]
 | `synth cable.connect --from vco1.saw --to vcf1.in` | ポートは `モジュール.ポート` |
 | `synth batch --ops @ops.json` | 配列とオブジェクトは JSON。`@ファイル`、`@-`(標準入力)も可 |
 | `synth score.play --json @score.json` | 引数をまとめて JSON で渡す |
+| `synth score.play --tempo_bpm 100 --lines '[{"ch":1,"text":"<Am7>:4"}]'` | 楽譜を行で書く([notation.md](notation.md)) |
 
 - 標準出力は応答の JSON だけ(操作契約 §3.2)。補足は標準エラーに出る。
 - 終了コード: 0 = 成功、1 = 失敗の応答(`ok: false`)、2 = 使い方の誤り(何も送っていない)。

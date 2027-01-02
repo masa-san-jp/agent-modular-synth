@@ -3,3 +3,4 @@ dist/
 web/dist/
 bench/results/
 demo/*.wav
+__pycache__/
