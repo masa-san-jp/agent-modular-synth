@@ -194,6 +194,7 @@ async function main() {
     const target = await page.evaluate(() => {
       const r = window.__synth.rack;
       const p = r.layout.panels.find((x) => x.id === "desk");
+      scrollBy(0, document.getElementById("rack").getBoundingClientRect().top + (p.y + p.h / 2) * r.scale - innerHeight / 2); // 板が画面の外にあることがある
       const b = document.getElementById("rack").getBoundingClientRect();
       return { x: b.left + (p.x + p.w / 2) * r.scale, y: b.top + (p.y + p.h / 2) * r.scale };
     });

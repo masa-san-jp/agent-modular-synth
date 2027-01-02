@@ -62,7 +62,7 @@ async function main() {
   }
 
   profile = mkdtempSync(join(tmpdir(), "agent-modular-synth-"));
-  const args = ["--headless=new", "--mute-audio", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-component-update", "--disable-sync"];
+  const args = ["--headless=new", "--mute-audio", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-3d-apis"]; // 画面は誰も見ないので、ビジュアライザーは描かない
   if (process.getuid?.() === 0) args.push("--no-sandbox"); // root では、これがないと起動しない(コンテナ)
   browser = spawn(exe, [...args, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
   browser.on("error", (e) => void end(1, `ブラウザを起動できない: ${e.message}`));

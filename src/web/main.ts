@@ -18,6 +18,8 @@ import type { MidiSource } from "../control/midi-io.js";
 import { createRackView } from "./rack-view.js";
 import type { RackView } from "./rack-view.js";
 import { createEditor } from "./ui.js";
+import { createVisualizer } from "./visualizer.js";
+import type { Visualizer } from "./visualizer.js";
 import type { Editor } from "./ui.js";
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -455,6 +457,7 @@ link.onChange = () => {
 // 音声
 // ---------------------------------------------------------------------------------------
 
+let visualizer: Visualizer | null = null;
 let ctx: AudioContext | null = null;
 let node: AudioWorkletNode | null = null;
 /** 音声側の合わせ直し(全体の渡し直し)を行った時刻。短い間に繰り返すなら、音声を止める。 */
@@ -465,6 +468,7 @@ function teardownAudio(reason: string): void {
   const old = ctx;
   ctx = null;
   node = null;
+  visualizer?.detach();
   backend.detach();
   if (old) {
     old.onstatechange = null;
@@ -509,6 +513,7 @@ async function ensureAudio(): Promise<void> {
       if (node === n) teardownAudio("音声の処理が停止しました");
     };
     n.connect(c.destination);
+    visualizer?.attach(c, n); // 出力を枝分かれさせて見るだけ。音は変わらない
     ctx = c;
     node = n;
     backend.attach(n.port, c.sampleRate); // ここで、開始前に行われた操作(音量・上限・緊急停止)を音声側へ持ち越す
@@ -840,6 +845,10 @@ const debug = {
   get rack() {
     return rack;
   },
+  /** ビジュアライザーの状態(自動試験用)。 */
+  get visualizer() {
+    return visualizer ? { mode: visualizer.mode, ...visualizer.stats } : null;
+  },
   /** 人の操作としてコマンドを送る(自動試験用)。 */
   human(command: string, args?: Record<string, unknown>) {
     return human(command, args);
@@ -917,6 +926,14 @@ window.addEventListener("DOMContentLoaded", () => {
       window.setTimeout(() => card.classList.remove("picked"), 1000);
       card.querySelector<HTMLElement>("input, select, button")?.focus({ preventScroll: true });
     },
+  });
+  visualizer = createVisualizer({
+    section: $("viz-section"),
+    canvas: $<HTMLCanvasElement>("viz"),
+    buttons: { strands: $<HTMLButtonElement>("viz-strands"), field: $<HTMLButtonElement>("viz-field") },
+    full: $<HTMLButtonElement>("viz-full"),
+    getHue: () => rack?.hue ?? 196,
+    getLevelDb: () => backend.status().levelDb,
   });
   editor = createEditor({
     catalog,

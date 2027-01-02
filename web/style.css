@@ -60,6 +60,18 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--wash-4); }
 #clip[hidden] { display: none; }
 
 /* ラック: 眺めるための絵。下の帯に、短い状態を等幅でまとめる(絵の上には文字を重ねない) */
+/* ビジュアライザー: 細長い帯(幅のおよそ 1/10 の高さ)。ボタンは左上(いちばん古い音の側)に重ねる */
+#viz-section { position: relative; padding: 0; overflow: hidden; }
+#viz-section[hidden] { display: none; }
+#viz-section > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#viz { display: block; width: 100%; height: clamp(6rem, 10vw, 9.5rem); background: var(--wash-0); }
+#viz-bar { position: absolute; top: 6px; left: 6px; display: flex; gap: 0; opacity: .55; }
+#viz-bar:hover, #viz-bar:focus-within { opacity: 1; }
+#viz-bar button { padding: .05rem .5rem; font-size: .65rem; }
+#viz-bar button[aria-pressed="true"] { border-color: var(--led); color: var(--led); background: var(--wash-2); }
+#viz-full { margin-left: 6px; }
+#viz-section:fullscreen { margin: 0; border: 0; }
+#viz-section:fullscreen #viz { height: 100vh; }
 #rack-section { padding: 0; overflow: hidden; }
 #rack-section > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #rack { display: block; width: 100%; min-height: 3rem; cursor: pointer; background: var(--wash-0); }
@@ -135,6 +147,7 @@ body[data-view="panel"] > #panel-bar { order: 3; display: block; }
 body[data-view="panel"] > #cables-section { order: 4; }
 body[data-view="panel"] > #modules-section { order: 5; }
 body[data-view="panel"] > #utility { order: 6; }
+body[data-view="panel"] #viz-section,
 body[data-view="panel"] #rack-section,
 body[data-view="panel"] #perf-section,
 body[data-view="panel"] #patch-section,
