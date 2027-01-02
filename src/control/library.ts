@@ -28,7 +28,7 @@ export function patchNameArg(a: Obj): string {
   if (!("name" in a)) throw bad("name", "missing");
   const name = a.name;
   if (typeof name !== "string") throw bad("name", "type");
-  if (!isValidPatchName(name)) throw new CommandError("ERR-201", "パッチ名が規則に合わない", { name });
+  if (!isValidPatchName(name)) throw new CommandError("ERR-201", "名前が規則に合わない(英小文字・数字・_・- の 64 文字まで。先頭は英小文字か数字)", { name });
   return name;
 }
 
@@ -59,7 +59,7 @@ export function storeError(operation: string, name: string | null, error: StoreE
     case "exists":
       return new CommandError("ERR-203", `保存パッチ ${name} は既にある(上書きは overwrite: true)`, { name });
     case "invalid_name":
-      return new CommandError("ERR-201", "パッチ名が規則に合わない", { name });
+      return new CommandError("ERR-201", "名前が規則に合わない(英小文字・数字・_・- の 64 文字まで。先頭は英小文字か数字)", { name });
     case "too_many":
       return new CommandError("ERR-106", "保存パッチのファイル数の上限", { limit: "patch_files", max: maxPatchFiles });
     case "too_large":

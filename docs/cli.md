@@ -16,6 +16,8 @@ node dist/src/cli/main.js <コマンド> [--引数 値 ...]
 | 使い方 | 内容 |
 |---|---|
 | `synth list` / `synth help <コマンド>` | 一覧 / 説明と引数 |
+| `synth help MOD-FLT-001` | 部品の端子とつまみの説明(サーバーは要らない) |
+| `synth batch --ops @ops.json --brief` | 応答を短くする(数だけ返る) |
 | `synth patch.get` | 引数のないコマンド |
 | `synth param.set --module_id vcf1 --param cutoff --value 2.5` | 引数は `--名前 値` |
 | `synth cable.connect --from vco1.saw --to vcf1.in` | ポートは `モジュール.ポート` |

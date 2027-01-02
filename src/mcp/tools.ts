@@ -274,10 +274,10 @@ export const ARGS: Readonly<Record<string, ArgSpec>> = {
     },
     note: "音を聞けなくても、作って・測って・直すのを速く繰り返すために使う。演奏も、音声の開始も、タブも要らない(ops・patch・patch_name・performance のどれも渡さなければ、今のパッチを使うので、タブが要る)。今のパッチと演奏は変えない。1 回目は status: rendering で返るので、name だけを渡してもう一度呼ぶ。done になったら、path(音声ファイル)と measure が入る: lufs(大きさ)、centroid_hz(明るさ)、bands(帯域の割合。presence 2〜5 kHz が多いと耳に刺さる)、attack_ms(立ち上がり)、balance・width(左右)、dc(波形の片寄り)、peak。parts は同じものをチャンネルごとに。warnings に、鳴らない音などの注意が入る。",
   },
-  "score.stop": { properties: {} },
+  "score.stop": { properties: {}, note: "応答の performance は、いま区切った(または直前の)演奏データの名前。performance_render にそのまま渡せる。" },
   "score.get_status": { properties: {} },
   "prompt.send": { properties: { text: str("指示の文章", { minLength: 1, maxLength: 500 }) }, required: ["text"] },
-  "module.list_types": { properties: { type: str("種別の仕様ID。指定時はその種別だけ返す", { enum: TYPE_IDS }) } },
+  "module.list_types": { properties: { type: str("種別の仕様ID。指定時はその種別だけ返す", { enum: TYPE_IDS }) }, note: "type を指定すると、端子とつまみの 1 行の説明(note)も付く。" },
   "module.add": {
     properties: {
       type: str("種別の仕様ID(例 MOD-OSC-001)。MOD-IO-001(常設の出力 out)は追加できない", { enum: TYPE_IDS }),
@@ -292,7 +292,7 @@ export const ARGS: Readonly<Record<string, ArgSpec>> = {
     required: ["type"],
   },
   "module.remove": { properties: { module_id: moduleId }, required: ["module_id"] },
-  "module.get": { properties: { module_id: moduleId }, required: ["module_id"] },
+  "module.get": { properties: { module_id: moduleId }, required: ["module_id"], note: "type_info に、端子の名前・つまみの範囲・1 行の説明が入る。" },
   "module.move": { properties: { module_id: moduleId, ui: uiPos("UI上の位置(有限の数値)") }, required: ["module_id", "ui"] },
   "cable.connect": {
     properties: {
@@ -332,6 +332,7 @@ export const ARGS: Readonly<Record<string, ArgSpec>> = {
           additionalProperties: false,
         },
       },
+      brief: { type: "boolean", description: "true なら、操作ごとの結果を返さず、数(count)と changed だけを返す。大きいパッチを組むときに応答が短くなる。既定 false" },
     },
     required: ["ops"],
   },

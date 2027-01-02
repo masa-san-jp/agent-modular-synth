@@ -10,7 +10,8 @@
 
 import { TypeCatalog, TypeInfo, ParamInfo, PortInfo } from "./catalog.js";
 import { MIX2_READOUTS } from "../modules/mix2.js";
-import { checkEnvelope, listTypes } from "./envelope.js";
+import { checkEnvelope, describeType, listTypes } from "./envelope.js";
+import { noteOf } from "../modules/notes.js";
 import { MIDI_LIMITS, LogPage, MidiInputEntry, MidiSource, SeqLog, parseLogRead, parseMidiSend, synthUses } from "./midi-io.js";
 import { FaderTarget, LayerFader, LayerMixer, parseLayerRemove, parseLayerSet } from "./layers.js";
 import type { OutputAudio } from "../audio/output-probe.js";
@@ -423,6 +424,30 @@ export const COMMANDS: Readonly<Record<string, CommandSpec>> = {
 // =====================================================================================
 
 type Args = Record<string, unknown>;
+
+/** 名前の一覧を短く書く: `level[1]`〜`level[8]` はまとめる。 */
+function shortNames(names: readonly string[]): string {
+  const out = new Map<string, number[]>();
+  for (const n of names) {
+    const m = /^(.*)\[(\d+)\]$/.exec(n);
+    if (m) out.set(m[1]!, [...(out.get(m[1]!) ?? []), Number(m[2])]);
+    else out.set(n, []);
+  }
+  return [...out].map(([n, ix]) => (ix.length > 0 ? `${n}[${Math.min(...ix)}]〜[${Math.max(...ix)}]` : n)).join("、");
+}
+// 名前の間違い: 使える名前を一緒に返す(調べ直さずに直せるように)
+function noModule(id: string, modules: readonly PatchModule[], extra: Record<string, unknown> = {}): CommandError {
+  const ids = modules.map((m) => m.id);
+  return new CommandError("ERR-102", `モジュール ${id} は存在しない${ids.length <= 40 ? `(あるのは ${ids.join("、")})` : ""}`, { module_id: id, ...extra, available: ids });
+}
+function noParam(moduleId: string | null, info: TypeInfo, name: string, extra: Record<string, unknown> = {}): CommandError {
+  const names = info.params.map((p) => p.name);
+  return new CommandError("ERR-121", `${moduleId === null ? info.type : `${moduleId}(${info.type})`}にパラメータ ${name} はない(あるのは ${shortNames(names)})`, { module_id: moduleId, param: name, ...extra, available: names });
+}
+function noPort(ref: PortRef, info: TypeInfo, want: "in" | "out"): CommandError {
+  const names = (want === "out" ? info.outputs : info.inputs).filter((p) => p.connectable).map((p) => p.name);
+  return new CommandError("ERR-111", `${ref.module}(${info.type})に${want === "out" ? "出力" : "入力"}ポート ${ref.port} はない(あるのは ${shortNames(names)})`, { module_id: ref.module, port: ref.port, available: names });
+}
 type Stamp = Pick<PatchMeta, "created_at" | "modified_at" | "saved_by" | "app_version">;
 
 /** パッチの内容。作り直しで更新する(モジュール・ケーブルのオブジェクトは書き換えない)ので、履歴と共有できる。 */
@@ -1408,12 +1433,12 @@ export class Session {
 
   private findModule(d: Draft, id: string): PatchModule {
     const m = d.modules.find((x) => x.id === id);
-    if (!m) throw new CommandError("ERR-102", `モジュール ${id} は存在しない`, { module_id: id });
+    if (!m) throw noModule(id, d.modules);
     return m;
   }
 
   /** §12.1: パラメータ値の検証。範囲外・型違いは拒否(クランプも四捨五入もしない)。 */
-  private checkParamValue(moduleId: string | null, p: ParamInfo, value: unknown): number {
+  private checkParamValue(moduleId: string | null, p: ParamInfo, value: unknown, type?: string): number {
     const integral = p.kind !== "float";
     if (typeof value !== "number" || !Number.isFinite(value)) {
       throw new CommandError("ERR-122", `${p.name} の値が有限の数値でない`, {
@@ -1426,7 +1451,8 @@ export class Session {
       throw new CommandError("ERR-122", `${p.name} は整数`, { module_id: moduleId, param: p.name, expected: "integer" });
     }
     if (value < p.min || value > p.max) {
-      throw new CommandError("ERR-123", `${p.name} は ${p.min}〜${p.max} の範囲`, {
+      const note = type === undefined ? undefined : noteOf(type, p.name);
+      throw new CommandError("ERR-123", `${p.name} は ${p.min}〜${p.max} の範囲${note === undefined ? "" : `(${note})`}`, {
         module_id: moduleId,
         param: p.name,
         value,
@@ -1492,12 +1518,12 @@ export class Session {
     const defs = this.paramsOf(type);
     for (const name of Object.keys(given)) {
       if (!defs.has(name)) {
-        throw new CommandError("ERR-121", `${type} にパラメータ ${name} はない`, { module_id: givenId ?? null, param: name });
+        throw noParam(givenId ?? null, info, name);
       }
     }
     const params: Record<string, number> = {};
     for (const p of info.params) {
-      params[p.name] = p.name in given ? this.checkParamValue(givenId ?? null, p, given[p.name]) : p.default;
+      params[p.name] = p.name in given ? this.checkParamValue(givenId ?? null, p, given[p.name], type) : p.default;
     }
 
     let id: string;
@@ -1569,10 +1595,7 @@ export class Session {
     if (right) return right;
     const wrong = (want === "out" ? info.inputs : info.outputs).find((p) => p.name === ref.port);
     if (!wrong) {
-      throw new CommandError("ERR-111", `${ref.module}(${m.type})にポート ${ref.port} はない`, {
-        module_id: ref.module,
-        port: ref.port,
-      });
+      throw noPort(ref, info, want);
     }
     throw new CommandError(
       "ERR-112",
@@ -1664,10 +1687,7 @@ export class Session {
       const to = parsePortRef(a, "to");
       const m = this.findModule(d, to.module);
       if (!this.typeInfo(m.type).inputs.some((p) => p.name === to.port)) {
-        throw new CommandError("ERR-111", `${to.module}(${m.type})に入力ポート ${to.port} はない`, {
-          module_id: to.module,
-          port: to.port,
-        });
+        throw noPort(to, this.typeInfo(m.type), "in");
       }
       cable = d.cables.find((c) => samePort(c.to, to));
       if (!cable) throw new CommandError("ERR-115", `入力 ${to.module}.${to.port} にケーブルはない`, { to });
@@ -1691,8 +1711,8 @@ export class Session {
     }
     const m = this.findModule(d, id);
     const p = this.paramsOf(m.type).get(name);
-    if (!p) throw new CommandError("ERR-121", `${id}(${m.type})にパラメータ ${name} はない`, { module_id: id, param: name });
-    const value = this.checkParamValue(id, p, a.value);
+    if (!p) throw noParam(id, this.typeInfo(m.type), name);
+    const value = this.checkParamValue(id, p, a.value, m.type);
     const previous = m.params[name]!;
     const changed = value !== previous;
     if (changed) {
@@ -1732,7 +1752,8 @@ export class Session {
   // ---- batch(CMD-09) ----
 
   private cmdBatch(args: Args, ctx: Ctx): ExecOutput {
-    checkKeys(args, ["ops"]);
+    checkKeys(args, ["ops", "brief"]);
+    if ("brief" in args && typeof args.brief !== "boolean") throw bad("brief", "type");
     if (!("ops" in args)) throw bad("ops", "missing");
     const ops = args.ops;
     if (!Array.isArray(ops)) throw bad("ops", "type");
@@ -1765,7 +1786,7 @@ export class Session {
         out = this.applyOp(d, op.command, op.args, ctx.actor);
       } catch (e) {
         if (!(e instanceof CommandError)) throw e;
-        throw new CommandError("ERR-131", `batch の ${i} 番目(${op.command})が失敗。全体を適用しない`, {
+        throw new CommandError("ERR-131", `batch の ${i + 1} 番目(ops[${i}]、${op.command})が失敗: ${e.message}。全体を適用しない`, {
           failed_index: i,
           cause: e.toBody(),
         });
@@ -1775,7 +1796,7 @@ export class Session {
       if (out.changed) changed = true;
     });
     if (changed) this.commit(ctx, d, false);
-    return { result: { results, changed }, warnings };
+    return { result: args.brief === true ? { count: results.length, changed } : { results, changed }, warnings };
   }
 
   // ---- 読出し ----
@@ -1790,9 +1811,9 @@ export class Session {
     checkKeys(args, ["module_id"]);
     const id = reqString(args, "module_id");
     const module = this.state.modules.find((m) => m.id === id);
-    if (!module) throw new CommandError("ERR-102", `モジュール ${id} は存在しない`, { module_id: id });
+    if (!module) throw noModule(id, this.state.modules);
     const cables = this.state.cables.filter((c) => c.from.module === id || c.to.module === id);
-    return { result: { module, cables }, warnings: [] };
+    return { result: { module, cables, type_info: describeType(this.typeInfo(module.type), OUT_TYPE, READOUTS, true) }, warnings: [] };
   }
 
   private engineRevision(s: BackendStatus, reported?: number | null): number | null {
@@ -1845,7 +1866,7 @@ export class Session {
       });
       fields = [...new Set(f as string[])];
     }
-    if (!module) throw new CommandError("ERR-102", `モジュール ${id} は存在しない`, { module_id: id });
+    if (!module) throw noModule(id, this.state.modules);
     if (!known) {
       throw new CommandError("ERR-303", `${id}(${module.type})は読出し値を持たない`, { module_id: id, type: module.type });
     }
@@ -2073,11 +2094,11 @@ export class Session {
   private checkScoreParams(score: ParsedScore): CheckedParam[] {
     return score.params.map((p) => {
       const m = this.state.modules.find((x) => x.id === p.moduleId);
-      if (!m) throw new CommandError("ERR-102", `モジュール ${p.moduleId} は存在しない`, { module_id: p.moduleId, arg: `params[${p.index}].module_id` });
+      if (!m) throw noModule(p.moduleId, this.state.modules, { arg: `params[${p.index}].module_id` });
       const info = this.paramsOf(m.type).get(p.param);
-      if (!info) throw new CommandError("ERR-121", `${p.moduleId}(${m.type})にパラメータ ${p.param} はない`, { module_id: p.moduleId, param: p.param, arg: `params[${p.index}].param` });
+      if (!info) throw noParam(p.moduleId, this.typeInfo(m.type), p.param, { arg: `params[${p.index}].param` });
       if (info.kind === "seed") throw new CommandError("ERR-123", "seed は楽譜では動かせない", { module_id: p.moduleId, param: p.param, arg: `params[${p.index}].param` });
-      return { t: p.t, dur: info.kind === "float" ? p.dur : 0, moduleId: p.moduleId, param: p.param, value: this.checkParamValue(p.moduleId, info, p.value) };
+      return { t: p.t, dur: info.kind === "float" ? p.dur : 0, moduleId: p.moduleId, param: p.param, value: this.checkParamValue(p.moduleId, info, p.value, m.type) };
     });
   }
 
@@ -2179,11 +2200,11 @@ export class Session {
   /** 層の音量を受け持つパラメータ。level 1 のときの値は、パッチの値。 */
   private layerFader(f: LayerFader): FaderTarget {
     const m = this.state.modules.find((x) => x.id === f.moduleId);
-    if (!m) throw new CommandError("ERR-102", `モジュール ${f.moduleId} は存在しない`, { module_id: f.moduleId, arg: "fader.module_id" });
+    if (!m) throw noModule(f.moduleId, this.state.modules, { arg: "fader.module_id" });
     const info = this.paramsOf(m.type).get(f.param);
-    if (!info) throw new CommandError("ERR-121", `${f.moduleId}(${m.type})にパラメータ ${f.param} はない`, { module_id: f.moduleId, param: f.param, arg: "fader.param" });
+    if (!info) throw noParam(f.moduleId, this.typeInfo(m.type), f.param, { arg: "fader.param" });
     if (info.kind !== "float") throw new CommandError("ERR-123", "fader は連続した値のパラメータ", { module_id: f.moduleId, param: f.param, arg: "fader.param" });
-    this.checkParamValue(f.moduleId, info, 0); // 音量 0 = パラメータの 0
+    this.checkParamValue(f.moduleId, info, 0, m.type); // 音量 0 = パラメータの 0
     return { ...f, full: m.params[f.param]! };
   }
 
@@ -2451,7 +2472,7 @@ export class Session {
     const checkName = () => {
       const name = reqString(args, "name");
       if (!PATCH_NAME_RE.test(name) || RESERVED_NAMES.test(name)) {
-        throw new CommandError("ERR-201", "パッチ名が規則に合わない", { name });
+        throw new CommandError("ERR-201", "名前が規則に合わない(英小文字・数字・_・- の 64 文字まで。先頭は英小文字か数字)", { name });
       }
     };
     switch (cmd) {

@@ -44,6 +44,7 @@ export const TOOL_TEXT_EN: Readonly<Record<string, string>> = {
   "param_set.properties.coalesce_key": "Key to merge consecutive changes into one history entry",
   batch: "Apply several operations at once.",
   "batch.properties.ops": "Operations, validated and applied in order; if one fails, nothing is applied. Later ops can refer to modules added earlier (set their id)",
+  "batch.properties.brief": "",
   "batch.properties.ops.items.properties.command": "Command name (dotted, e.g. module.add — not the tool name)",
   "batch.properties.ops.items.properties.args": "Arguments of that command",
   patch_get: "Read the whole patch and its revision. Read-only.",
@@ -231,6 +232,8 @@ export function englishizeResponse(v: unknown): unknown {
   }
   // 種別の一覧(module.list_types): 種別の名前、単位、選択肢の名前
   if (typeof o.type === "string" && typeof o.title === "string" && TYPE_NAME_EN[o.type]) out.title = TYPE_NAME_EN[o.type];
+  // 端子とつまみの 1 行の説明(日本語)は外す。英語の一覧表は、指示文に入っている
+  if (typeof o.note === "string" && hasJapanese(o.note)) delete out.note;
   if (typeof o.unit === "string" && o.unit in UNIT_EN) out.unit = UNIT_EN[o.unit];
   if (typeof o.label === "string" && ENUM_LABEL_EN[o.label]) out.label = ENUM_LABEL_EN[o.label];
   return out;

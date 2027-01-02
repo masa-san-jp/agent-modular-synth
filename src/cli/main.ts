@@ -2,6 +2,9 @@
 // コマンド行の道具(DEC-031、docs/cli.md)。共通コマンドを、ローカルサーバーの `POST /api/command` へ送る薄い層で、独自の状態を持たない。
 // 接続先・トークン・権限(操作者は agent)は MCP アダプタと同じ(src/mcp/adapter.ts)。
 // 標準出力には応答の JSON だけを書く。終了コード: 0 = 成功、1 = 失敗の応答(ok: false)、2 = 使い方の誤り。
+import { buildCatalog } from "../control/catalog.js";
+import { listTypes } from "../control/envelope.js";
+import { REGISTRY } from "../modules/registry.js";
 import { readFileSync, writeFileSync } from "node:fs";
 import { MIDI_LIMITS } from "../control/midi-io.js";
 import { PerformanceRecord, SCORE_LIMITS } from "../control/performance.js";
@@ -42,6 +45,7 @@ MIDI の近道:
 ほか:
   list                共通コマンドの一覧
   help <コマンド>     説明と引数(JSON スキーマ)
+  help <種別>         端子とつまみの説明(例: help MOD-FLT-001)
 `;
 
 let config: AdapterConfig;
@@ -67,6 +71,22 @@ function findTool(name: string | undefined): ToolDef {
   if (!tool && COMMANDS[name]?.humanOnly) throw new UsageError(`${name} は、人が画面で行う操作(エージェントはできない)`);
   if (!tool) throw new UsageError(`${name} というコマンドはない(一覧は list)`);
   return tool;
+}
+
+/** 種別の端子とつまみを、1 行ずつの説明つきで出す(サーバーは要らない)。 */
+function describeModule(type: string): void {
+  const r = listTypes(buildCatalog(REGISTRY), { type }, "", {});
+  if (!("types" in r)) throw new UsageError(`${type} という種別はない(あるのは ${[...REGISTRY.keys()].join("、")})`);
+  const t = r.types[0] as { title: string; ports: Obj[]; params: Obj[] };
+  const line = (name: unknown, info: string, note: unknown): string => `  ${String(name).padEnd(12)} ${info.padEnd(22)} ${note ?? ""}`;
+  // level[1]〜level[8] は 1 行にまとめる
+  const rows = t.params.filter((p) => !/\[([2-9]|\d\d)\]$/.test(String(p.name)));
+  const count = (base: string): number => t.params.filter((p) => String(p.name).startsWith(`${base}[`)).length;
+  const label = (n: string): string => (n.endsWith("[1]") ? `${n.slice(0, -3)}[1〜${count(n.slice(0, -3))}]` : n);
+  const range = (p: Obj): string => (Array.isArray(p.values) ? (p.values as { value: number; label: string }[]).map((v) => `${v.value}=${v.label}`).join(" ") : `${p.min}〜${p.max}(既定 ${p.default})`);
+  process.stdout.write(
+    [`${type} ${t.title}`, "入力:", ...t.ports.filter((p) => p.direction === "in" && p.connectable).map((p) => line(p.name, "", p.note)), "出力:", ...t.ports.filter((p) => p.direction === "out" && p.connectable).map((p) => line(p.name, "", p.note)), "つまみ:", ...rows.map((p) => line(label(String(p.name)), range(p), p.note)), ""].join("\n"),
+  );
 }
 
 /** 近道のコマンドの `--名前` を確かめて、数値として読む。 */
@@ -258,6 +278,7 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
   if (name === "help") {
+    if (/^MOD-/i.test(rest[0] ?? "")) return describeModule(rest[0]!.toUpperCase());
     const t = findTool(rest[0]);
     process.stdout.write(`${t.command}\n${t.description}\n\n${JSON.stringify(t.inputSchema, null, 2)}\n`);
     return;

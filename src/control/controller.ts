@@ -183,6 +183,8 @@ export class Controller {
   private readonly storeTimeoutMs: number;
   private readonly performances: PatchStore | null;
   private readonly renderer: ControllerOptions["renderer"] | null;
+  /** いちばん新しい演奏データ(書き終えて忘れた後も、名前を返すため)。 */
+  private lastPerformance: PerformanceFile | null = null;
   private readonly sketcher: ControllerOptions["sketcher"] | null;
   /** 演奏の通し番号 → 保存した名前と、始まりの時刻。 */
   private readonly perfNames = new Map<number, PerformanceFile>();
@@ -248,8 +250,19 @@ export class Controller {
         return Promise.reject(e instanceof Error ? e : new Error(String(e)));
       }
     }
+    // 演奏データの名前を一緒に返す(書き出しに要る。一覧から推測しなくてよいように)
+    const named = isObj(req) && (req.command === "score.stop" || req.command === "score.get_status");
+    const answer = !named
+      ? deliver
+      : (response: CommandResponse): void => {
+          if (response.ok) {
+            void this.savePerformances();
+            (response.result as Record<string, unknown>).performance = this.lastPerformance?.failed === false ? this.lastPerformance.name : null;
+          }
+          deliver?.(response);
+        };
     this.waiting++;
-    const result = this.tail.then(() => this.handleOne(req, actor, deliver));
+    const result = this.tail.then(() => this.handleOne(req, actor, answer));
     this.tail = result.then(
       () => {
         this.waiting--;
@@ -278,6 +291,7 @@ export class Controller {
         const empty: HeldPerformance = { text: "", entries: 0, length_seconds: 0, closed: false };
         entry = { key: `${ms}-${u.id}-${Math.random().toString(36).slice(2, 8)}`, name: localStamp(now), startedAt: utcTimestamp(now), startedMs: ms, failed: false, written: false, maybeWritten: false, last: empty, pending: null };
         this.perfNames.set(u.id, entry);
+        this.lastPerformance = entry;
       }
       const record = { ...u.record, started_at: entry.startedAt, ended_at: u.closed ? utcTimestamp(now) : null };
       const w: HeldPerformance = { text: JSON.stringify(record) + "\n", entries: record.entries.length, length_seconds: record.length_seconds, closed: u.closed };
