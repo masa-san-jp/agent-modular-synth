@@ -92,7 +92,7 @@ npm run dev
 ```
 `batch` の `ops` の中の `command` は、ツール名ではなく `.` 区切りのコマンド名で書く。
 
-### ツール(35個)
+### ツール(36個)
 ツール名は、共通コマンド名の `.` を `_` に置き換えたもの。各ツールの入力は、そのコマンドの引数に、任意の `expected_revision` と `idempotency_key` を加えたもの。
 
 | 分類 | ツール |
@@ -101,7 +101,7 @@ npm run dev
 | 演奏 | `score_play`(楽譜を送る)、`layer_set`・`layer_remove`(長さの違う層を重ねる)、`score_stop`(止める)、`performance_set_plan`(演奏の長さの予定)、`performance_replay`(保存した演奏を再演奏する。パッチを置き換える)、`midi_send`(MIDI メッセージを送る) |
 | パッチを変える(`history_undo` で取り消せる) | `module_add`、`module_remove`、`module_move`、`cable_connect`、`cable_disconnect`、`param_set`、`batch`、`patch_new`、`patch_load`、`patch_set_meta` |
 | 取り消し・やり直し | `history_undo`、`history_redo` |
-| パッチ以外を変える(取り消し不可) | `patch_save`、`engine_panic`、`output_set_level`、`performance_render`(音声ファイルを作る) |
+| パッチ以外を変える(取り消し不可) | `patch_save`、`engine_panic`、`output_set_level`、`performance_render`(演奏を音声ファイルにする)、`sketch_render`(演奏せずに、パッチと楽譜を音声ファイルにして測る) |
 
 ### 結果の読み方
 - 結果は、共通コマンドの応答(操作契約 §3.2)そのままの JSON(テキスト1つ)。`ok`、`revision`、`audio_state`、`result`、`warnings` などが入る。

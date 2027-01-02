@@ -12,6 +12,7 @@
 // この層の対象外(輸送・サーバーの責務): 認証 ERR-004、セッションなし ERR-006(patch.list / patch.read を
 // タブなしで応答すること)、応答待ち ERR-007、要求の大きさ ERR-011、通知の `seq`、EVT-05。
 import { CommandError, ErrorId } from "./errors.js";
+import { parseSketch } from "./sketch.js";
 import { agentMayOverwrite, callStore, checkKeys, listPatches, patchNameArg as patchName, readPatch, storeError } from "./library.js";
 import {
   MAX_PATCH_BYTES,
@@ -42,7 +43,7 @@ export const DEFAULT_APP_VERSION = "0.0.1";
 /** 保存先を使うコマンド(CMD-12〜16)。 */
 export const STORAGE_COMMANDS: ReadonlySet<string> = new Set([
   "patch.save", "patch.load", "patch.list", "patch.read", "patch.delete",
-  "performance.list", "performance.read", "performance.replay", "performance.render",
+  "performance.list", "performance.read", "performance.replay", "performance.render", "sketch.render",
 ]);
 
 /** 演奏データ 1 つの大きさの上限 [バイト](暫定値)。超えたら、その演奏の保存をやめて知らせる。 */
@@ -87,6 +88,8 @@ export interface ControllerOptions {
    * 演奏データを音声ファイルに書き出す口(CMD-34。サーバーが別スレッドで行う)。頼む・進み具合を聞くの両方に使う。
    * なければ performance.render は ERR-207。
    */
+  /** 演奏せずに音にする(CMD-40)。なければ ERR-207。 */
+  sketcher?: (args: Record<string, unknown>, patch?: unknown) => Promise<StoreResult<Record<string, unknown>>>;
   renderer?: (name: string, options: RenderOptions) => Promise<StoreResult<Record<string, unknown>>>;
 }
 
@@ -180,6 +183,7 @@ export class Controller {
   private readonly storeTimeoutMs: number;
   private readonly performances: PatchStore | null;
   private readonly renderer: ControllerOptions["renderer"] | null;
+  private readonly sketcher: ControllerOptions["sketcher"] | null;
   /** 演奏の通し番号 → 保存した名前と、始まりの時刻。 */
   private readonly perfNames = new Map<number, PerformanceFile>();
   /** 前のタブの控えから引き継いだ演奏データ(DEC-026)。 */
@@ -200,6 +204,7 @@ export class Controller {
     this.storeTimeoutMs = opts.storeTimeoutMs ?? DEFAULT_STORE_TIMEOUT_MS;
     this.performances = opts.performanceStore ?? null;
     this.renderer = opts.renderer ?? null;
+    this.sketcher = opts.sketcher ?? null;
     this.session.subscribe((ev) => {
       this.emit(ev);
       if (ev.event === "performance.changed") this.savePerformances();
@@ -491,6 +496,8 @@ export class Controller {
         return this.planPerformanceReplay(args);
       case "performance.render":
         return this.planPerformanceRender(args);
+      case "sketch.render":
+        return this.planSketch(args);
       default:
         return this.planDelete(args);
     }
@@ -667,6 +674,20 @@ export class Controller {
   private async planPerformanceRead(args: Args): Promise<Plan> {
     const { doc, bytes, modified_at } = await this.readPerformance(args);
     return { run: () => ({ result: { performance: doc, bytes, modified_at } }) };
+  }
+
+  /** CMD-40 sketch.render: 演奏せずに音にする。パッチの指定がなければ、今のパッチを使う。 */
+  private async planSketch(args: Args): Promise<Plan> {
+    const req = parseSketch(args);
+    if (!this.sketcher) throw new CommandError("ERR-207", "音にする口がない", { reason: "not_configured" });
+    const sketcher = this.sketcher;
+    if (req.source?.kind === "performance") await this.perfTail;
+    const patch = !req.poll && req.source === null ? this.session.getPatch() : undefined;
+    const r = await this.call(() => sketcher(args, patch));
+    if (!r.ok) throw this.storeError("write", req.name, r.error, r.message);
+    const failure = r.value.failure as { id: string; message: string; details?: Record<string, unknown> } | undefined;
+    if (failure) throw new CommandError(failure.id as "ERR-003", failure.message, failure.details ?? {});
+    return { run: () => ({ result: r.value }) };
   }
 
   /** CMD-34 performance.render: 演奏データを、演奏せずに音声ファイルへ書き出す(頼む・進み具合を聞く)。 */

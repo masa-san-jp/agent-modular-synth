@@ -415,6 +415,7 @@ export const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   "output.read": {},
   "layer.set": { keyed: true },
   "layer.remove": { keyed: true },
+  "sketch.render": {},
 };
 
 // =====================================================================================
@@ -1154,6 +1155,7 @@ export class Session {
       case "patch.list":
       case "patch.read":
       case "patch.delete":
+      case "sketch.render":
         return ctx.external ? this.runExternal(ctx, ctx.external) : this.cmdStorageUnsupported(cmd, args);
       default:
         throw new CommandError("ERR-002", `未定義のコマンド ${cmd}`, { command: cmd });

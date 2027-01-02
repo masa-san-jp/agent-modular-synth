@@ -26,6 +26,8 @@ export interface RenderOptions {
   levelDb: number;
   /** 演奏の終わりの後に足す時間 [秒](残響や音の消え際のため)。 */
   tailSeconds: number;
+  /** 先頭の、計算はするが渡さない長さ [秒](区間の書き出し)。 */
+  skipSeconds?: number;
 }
 
 /** performance.render の引数(`name` を除く)を確かめる。ERR-003(型・未知の引数)→ ERR-123(範囲)。 */
@@ -126,7 +128,8 @@ export async function renderPerformance(
   const lead = Math.round(SCORE_LIMITS.leadSeconds * rate);
   const body = Math.round((length as number) * rate);
   const tail = Math.round(options.tailSeconds * rate);
-  const total = body + tail;
+  const skip = Math.min(body, Math.round((options.skipSeconds ?? 0) * rate));
+  const total = body - skip + tail;
   const L = new Float32Array(BLOCK);
   const R = new Float32Array(BLOCK);
   let peak = 0;
@@ -150,7 +153,8 @@ export async function renderPerformance(
     }
   };
   run(lead, false, 0); // 予約から演奏の先頭までの間(0.1 秒)は、書き出しに入れない
-  run(body, true, 0);
+  run(skip, false, 0);
+  run(body - skip, true, 0);
   // 元の演奏が途中で止められていたら、同じ位置で止める。演奏し終えたら、楽譜が動かしたパラメータをパッチの値へ戻す(実際の演奏と同じ)
   if (d.ended_by !== null && d.ended_by !== undefined && d.ended_by !== "finished" && d.ended_by !== "continued") await send("score.stop");
   else {
@@ -160,7 +164,7 @@ export async function renderPerformance(
     for (const p of last.values()) await send("param.set", { module_id: p.module_id, param: p.param, value: p.value });
     session.pollBackend();
   }
-  run(tail, true, body);
+  run(tail, true, body - skip);
   return {
     fs: rate,
     frames: total,
