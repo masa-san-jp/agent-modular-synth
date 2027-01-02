@@ -371,6 +371,7 @@ TASK-001 の直後に始められるもの: TASK-002、TASK-005。その後は T
 | REQ-F-010 | TASK-218、TASK-402(`engine_revision`)、TASK-408、TASK-707 | TASK-1002 | |
 | REQ-F-011 | TASK-104 | TASK-1002 | |
 | REQ-F-012 | TASK-304 | TASK-1002 | |
+| REQ-F-013 | TASK-707 | TASK-1002 | ビジュアライザー(DEC-035、Issue #74。計画の作成後に追加した要求) |
 | REQ-A-001 | TASK-006、TASK-308 | TASK-1002 | |
 | REQ-A-002 | TASK-302、TASK-505、TASK-507(タブ側の起動) | TASK-1002 | |
 | REQ-A-003 | TASK-308 | TASK-1002 | |
