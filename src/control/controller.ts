@@ -701,7 +701,8 @@ export class Controller {
     if (!r.ok) throw this.storeError("write", req.name, r.error, r.message);
     const failure = r.value.failure as { id: string; message: string; details?: Record<string, unknown> } | undefined;
     if (failure) throw new CommandError(failure.id as "ERR-003", failure.message, failure.details ?? {});
-    return { run: () => ({ result: r.value }) };
+    // 注意は、ほかのコマンドと同じ場所(応答のいちばん外側)にも出す
+    return { run: () => ({ result: r.value, warnings: (r.value.warnings as Warning[] | undefined) ?? [] }) };
   }
 
   /** CMD-34 performance.render: 演奏データを、演奏せずに音声ファイルへ書き出す(頼む・進み具合を聞く)。 */

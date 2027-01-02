@@ -86,7 +86,7 @@ test("VER-A-012f 全コマンドを呼べる。応答をそのまま出し、成
     for (const args of [["engine.start"], ["patch.get", "x"], [], ["note", "Z"], ["cc", "1"], ["bend", "9000"]]) assert.equal((await run(args, env)).code, 2, args.join(" "));
     assert.equal(requests.length, before, "使い方の誤りでは、何も送らない");
     const list = await run(["list"], env);
-    assert.equal(list.out.trim().split("\n").length, TOOLS.length);
+    assert.equal(list.out.split("\n\n")[0]!.trim().split("\n").length, TOOLS.length);
     assert.equal((await run(["patch.get"], { ...env, SYNTH_URL: "http://example.com" })).code, 2, "ほかのホストへは送らない");
     const down = await run(["patch.get"], { ...env, SYNTH_URL: "http://127.0.0.1:1" });
     assert.equal(down.code, 1);

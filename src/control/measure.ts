@@ -7,6 +7,8 @@ export interface Measure {
   lufs: number | null;
   /** いちばん大きい 3 秒の大きさ [LUFS](3 秒に満たなければ、全体)。 */
   lufs_max_short: number | null;
+  /** いちばん大きい 0.4 秒の大きさ [LUFS]。打楽器のような、短くまばらな音を比べるのに使う。 */
+  lufs_max_momentary: number | null;
   /** 最大の絶対値(1.0 がフルスケール)。 */
   peak: number;
   rms_db: number | null;
@@ -172,6 +174,7 @@ export class Measurer {
     return {
       lufs: silent ? null : db(lufsOf(integrated)),
       lufs_max_short: silent ? null : db(lufsOf(short.length > 0 ? short.reduce((a, b) => Math.max(a, b), 0) : whole)),
+      lufs_max_momentary: silent ? null : db(lufsOf(blocks.length > 0 ? blocks.reduce((a, b) => Math.max(a, b), 0) : whole)),
       peak: round(this.peak, 4),
       rms_db: silent ? null : db(10 * Math.log10(power)),
       centroid_hz: silent || this.energy <= 0 ? null : Math.round(this.weighted / this.energy),
@@ -211,6 +214,7 @@ export function diffMeasure(after: Measure, before: Measure): Record<string, num
   return {
     lufs: d(after.lufs, before.lufs),
     lufs_max_short: d(after.lufs_max_short, before.lufs_max_short),
+    lufs_max_momentary: d(after.lufs_max_momentary, before.lufs_max_momentary ?? null),
     peak: d(after.peak, before.peak, 4),
     centroid_hz: d(after.centroid_hz, before.centroid_hz, 0),
     low: d(after.bands?.low ?? null, before.bands?.low ?? null, 3),

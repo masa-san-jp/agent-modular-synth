@@ -57,6 +57,9 @@ test("VER-A-019d 繰り返しと小節: ( )x4 を広げ、長さの合わない�
   assert.equal(expandLines({ bar: 3, lines: [{ text: "C4:3 | D4:3" }] }).length, 6);
   assert.equal(error({ lines: [{ text: "C4:4 | D4:3" }] }).details.bar, 2, "最後の小節も確かめる");
   assert.equal(length({ text: "C4:3" }), 3, "| を書かなければ、確かめない");
+  assert.equal(length({ text: "(C4:4 | D4:4)x2" }), 16, "繰り返しの切れ目は、ちょうど 1 小節なら | と同じ");
+  assert.equal(length({ text: "(C4:4 | D4:4 |)x2 | E4:4" }), 20);
+  assert.equal(error({ lines: [{ text: "(C4:4 | D4:3)x2" }] }).details.bar, 2);
 });
 
 test("VER-A-019e リズムの型: 強弱、のばす、休み、小節", () => {
