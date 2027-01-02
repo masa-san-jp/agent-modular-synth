@@ -8,14 +8,14 @@
 > **Use at your own risk.** Turn your headphone/speaker volume down first. An agent that can run shell commands can bypass this app's limits; give untrusted agents only the MCP tools. No warranty ([MIT](LICENSE)).
 
 ## すぐ試す
-Node.js 22 以上と、Chrome か Chromium が要る。
+Node.js 22 以上が要る。音を聞くには、Chrome か Chromium も要る。
 ```
 npm install
 npm run dev     # 表示された URL をブラウザで開き、START、DEMO の順に押す
 node dist/src/cli/main.js note C4 --dur 1    # 別のターミナルから弾く
 node dist/src/cli/main.js output.read        # シンセが鳴らした音符と音量を読む
 ```
-**エージェントは [AGENTS.md](AGENTS.md) の「使う」から始める。** 画面も人もいない環境では、`npm run dev` の代わりに `npm run try`(スピーカーには音を出さない)。
+**エージェントは [AGENTS.md](AGENTS.md) の「使う」から始める。** 画面も人もいない環境では、`npm run dev` の代わりに `npm run try`(ブラウザは要らない。スピーカーには音を出さない)。
 
 ## 安全と責任
 このソフトは無保証です。使ったことで起きた損害(耳や機器の故障、データの消失など)について、作者は責任を負いません(条件は [LICENSE](LICENSE))。次を読んで、使うかどうか、エージェントにどこまで許すかを、自分で判断してください。

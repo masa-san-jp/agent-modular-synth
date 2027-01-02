@@ -15,7 +15,8 @@ async function main() {
   const env = { ...process.env, PORT: String(port), SYNTH_URL: `http://127.0.0.1:${port}`, SYNTH_PATCH_DIR: `${dir}/p`, SYNTH_PERFORMANCE_DIR: `${dir}/q`, SYNTH_TOKEN_FILE: `${dir}/token` };
   delete env.SYNTH_AGENT_TOKEN;
   const synth = (...args) => JSON.parse(execFileSync(process.execPath, ["dist/src/cli/main.js", ...args], { cwd: root, env, encoding: "utf8" })).result;
-  const p = spawn(process.execPath, ["tools/try.mjs"], { cwd: root, env, stdio: ["ignore", "pipe", "inherit"] });
+  // ブラウザが見つからない環境(PATH に node だけ)で起動する
+  const p = spawn(process.execPath, ["tools/try.mjs"], { cwd: root, env: { ...env, PATH: "", CHROME_PATH: "" }, stdio: ["ignore", "pipe", "inherit"] });
   let out = "";
   p.stdout.on("data", (d) => (out += d));
   const ended = new Promise((r) => p.once("exit", r));
@@ -27,7 +28,10 @@ async function main() {
       await sleep(100);
     }
     assert.equal(synth("engine.get_status").audio_state, "running");
-    ok("npm run try の道具だけで、音声が動作中になる");
+    ok("ブラウザなしで、npm run try の道具だけで音声が動作中になる");
+    const again = require("node:child_process").spawnSync(process.execPath, ["tools/try.mjs"], { cwd: root, env, encoding: "utf8" });
+    assert.ok(again.status === 1 && again.stderr.includes("もうサーバーが動いている"), again.stderr);
+    ok("もう動いていれば、2 つ目は起動せずに知らせる");
     synth("patch.new");
     synth("batch", "--ops", "@demo/first-song.patch-ops.json");
     synth("score.play", "--json", "@demo/first-song.score.json");
@@ -81,6 +85,15 @@ async function main() {
     }
     assert.ok(fs.statSync(r.path).size > 100000 && r.peak > 0.1 && r.clip_count === 0, JSON.stringify(r));
     ok("演奏を音声ファイルにできる");
+    // 演奏の途中で Ctrl+C: 演奏データを閉じてから終わる
+    synth("score.play", "--length", "30", "--notes", '[{"t":0,"dur":30,"note":60}]');
+    await sleep(1500);
+    p.kill("SIGINT");
+    assert.equal(await ended, 0);
+    const files = fs.readdirSync(`${dir}/q`).filter((f) => f.endsWith(".performance.json")).sort();
+    const lastRec = JSON.parse(fs.readFileSync(`${dir}/q/${files.at(-1)}`, "utf8"));
+    assert.ok(lastRec.ended_by === "audio_stopped" && lastRec.length_seconds > 0.5 && lastRec.length_seconds < 5, `${lastRec.ended_by} ${lastRec.length_seconds}`);
+    ok("演奏の途中で止めても、そこまでの演奏データが閉じて残る");
   } finally {
     p.kill();
     await ended;
